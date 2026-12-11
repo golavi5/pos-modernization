@@ -24,7 +24,6 @@ import { PeriodType } from '../src/modules/reports/dto/report-query.dto';
 import { ProductReportService } from '../src/modules/reports/services/product-report.service';
 import { CustomerReportService } from '../src/modules/reports/services/customer-report.service';
 import { Customer } from '../src/modules/customers/customer.entity';
-import { FiscalEmissionService } from '../src/modules/fiscal/outbox/fiscal-emission.service';
 import { EmissionOutbox } from '../src/modules/fiscal/outbox/outbox.entity';
 import { PlemsiConfig } from '../src/modules/fiscal/emission/plemsi/plemsi-config.entity';
 import { PaymentsService } from '../src/modules/sales/services/payments.service';
@@ -90,7 +89,6 @@ describe('PaymentsService.recordPayment — pessimistic lock (real MySQL)', () =
       ds,
       new InventoryLocationsService(),
       productsService,
-      new FiscalEmissionService(),
     );
 
     sales = new SalesService(
@@ -717,7 +715,7 @@ describe('PaymentsService.recordPayment — pessimistic lock (real MySQL)', () =
 
   // SPEC-BACK-009 / SPEC-BACK-010: IVA per product with the company rate as fallback, and
   // prices with or without IVA included, on real MySQL, with the setting changed mid-life.
-  it('sales use each product tax rate and the company mode, record it per line, and feed the fiscal draft', async () => {
+  it('sales use each product tax rate and the company mode, record it per line, and record it per line', async () => {
     const co = await ds.manager.save(Company, ds.manager.create(Company, { name: 'Tax Co' }));
     const u = await ds.manager.save(User, ds.manager.create(User, { email: `tax-${Date.now()}@t.test`, password_hash: 'x', name: 'T', company_id: co.id }));
     const settings = new SettingsService(ds.getRepository(Settings));
@@ -734,7 +732,6 @@ describe('PaymentsService.recordPayment — pessimistic lock (real MySQL)', () =
       ds.getRepository(Order), ds.getRepository(OrderItem), new OrderCalculationService(), products, ds, new InventoryLocationsService(),
     );
     const cashier = { id: u.id, company_id: co.id } as User;
-    await ds.manager.insert(PlemsiConfig, { company_id: co.id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, pos_prefix: 'POS', pos_resolution: '1' });
 
     const listed = async () => (await products.findAll(cashier, { offset: 0, limit: 10, sort: 'created_at', order: 'DESC' } as never)).data;
     const sell = async (included: boolean) => {
@@ -750,8 +747,7 @@ describe('PaymentsService.recordPayment — pessimistic lock (real MySQL)', () =
       const items = await ds.manager.find(OrderItem, { where: { order_id: order.id }, order: { tax_rate: 'DESC' } });
       const saved = await ds.manager.findOneByOrFail(Order, { id: order.id });
       await service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: saved.total_amount }, cashier);
-      const draft = (await ds.manager.findOneByOrFail(EmissionOutbox, { order_id: order.id })).draft;
-      return { items, saved, lines: draft?.lines ?? [] };
+      return { items, saved };
     };
 
     // Per-product rates resolved against the company's, whatever the mode.
@@ -768,69 +764,18 @@ describe('PaymentsService.recordPayment — pessimistic lock (real MySQL)', () =
     expect((await listed()).every((p) => p.price_includes_tax === true)).toBe(true);
     expect(incl.items.map((i) => [i.tax_rate, i.subtotal, i.tax_amount, i.total])).toEqual([[8, 926, 74, 1000], [5, 952, 48, 1000], [0, 1000, 0, 1000]]);
     expect([incl.saved.subtotal, incl.saved.tax_amount, incl.saved.total_amount]).toEqual([2878, 122, 3000]);
-
-    // The fiscal draft carries the recorded rate and the NET unit price; amounts are whole pesos and add up.
-    expect(incl.lines.map((l) => [l.ivaRate, l.unitPrice, l.subtotal, l.ivaAmount, l.total]).sort()).toEqual([[0, 500, 1000, 0, 1000], [5, 952, 952, 48, 1000], [8, 926, 926, 74, 1000]]);
-    expect(incl.lines.every((l) => l.subtotal + l.ivaAmount === l.total)).toBe(true);
-    await ds.manager.delete(PlemsiConfig, { company_id: co.id });
   });
 
-  // SPEC-FISC-003 T-04: the fiscal document is queued in the sale's own transaction.
-  describe('fiscal outbox on sale close', () => {
-    const outboxFor = (orderId: string) => ds.manager.find(EmissionOutbox, { where: { order_id: orderId } });
-
-    beforeAll(async () => {
-      await ds.manager.insert(PlemsiConfig, {
-        company_id: company.id,
-        environment: 'sandbox',
-        wrapped_data_key: 'x',
-        token_encrypted: 'x',
-        emission_enabled: true,
-        pos_prefix: 'POS',
-        pos_resolution: '1',
-      });
-    });
-    afterAll(async () => {
-      await ds.manager.delete(PlemsiConfig, { company_id: company.id });
-    });
-
-    it('two concurrent full-balance payments leave exactly one pending outbox row with the sale lines', async () => {
-      for (let i = 1; i <= 5; i++) {
-        const order = await seedOrder(9000 + i);
-        const pay = () => service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: TOTAL }, user);
-        const results = await Promise.allSettled([pay(), pay()]);
-        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-        const rows = await outboxFor(order.id);
-        expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ status: 'pending', company_id: company.id, number: null });
-        expect(rows[0].draft?.lines).toEqual([
-          expect.objectContaining({ code: 'LOCK-1', description: 'Widget', quantity: 1, subtotal: TOTAL, total: TOTAL, ivaRate: 0 }),
-        ]);
-      }
-    });
-
-    it('a sale that does not commit queues nothing', async () => {
-      const order = await seedOrder(9100);
-      await expect(service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: TOTAL * 2 }, user)).rejects.toThrow();
-      expect(await outboxFor(order.id)).toHaveLength(0);
-    });
-
-    it('a sale with an order-level discount is recorded as failed with its reason, and the sale still closes', async () => {
-      const order = await seedOrder(9101);
-      await ds.manager.update(Order, order.id, { discount_amount: 5 });
+  // Owner decision 2026-12-11: closing a sale queues nothing in the fiscal outbox (invoices come only through /fiscal/v1).
+  it('closing a sale queues nothing in the fiscal outbox, even with emission enabled', async () => {
+    await ds.manager.insert(PlemsiConfig, { company_id: company.id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true });
+    try {
+      const order = await seedOrder(9000);
       await service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: TOTAL }, user);
-      const [row] = await outboxFor(order.id);
-      expect(row).toMatchObject({ status: 'failed' });
-      expect(row.last_error).toContain('discount');
       expect((await ds.manager.findOneByOrFail(Order, { id: order.id })).status).toBe(OrderStatus.COMPLETED);
-    });
-
-    it('with fiscal disabled for the company, nothing is queued', async () => {
-      await ds.manager.update(PlemsiConfig, { company_id: company.id }, { emission_enabled: false });
-      const order = await seedOrder(9102);
-      await service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: TOTAL }, user);
-      expect(await outboxFor(order.id)).toHaveLength(0);
-      await ds.manager.update(PlemsiConfig, { company_id: company.id }, { emission_enabled: true });
-    });
+      expect(await ds.manager.count(EmissionOutbox, { where: { company_id: company.id } })).toBe(0);
+    } finally {
+      await ds.manager.delete(PlemsiConfig, { company_id: company.id });
+    }
   });
 });

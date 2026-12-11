@@ -63,7 +63,7 @@ describe('documents API, reconciliation and sale status (e2e, real MySQL)', () =
     const keys = app.get(ApiKeysService);
     keyA = (await keys.create(A, 'a', ALL)).key;
     keyB = (await keys.create(B, 'b', ALL)).key;
-    await ds.manager.insert(PlemsiConfig, { company_id: A, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, pos_prefix: 'POS', pos_resolution: '1', invoice_prefix: 'FV', invoice_resolution: '99' });
+    await ds.manager.insert(PlemsiConfig, { company_id: A, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, invoice_prefix: 'FV', invoice_resolution: '99' });
     await ds.manager.insert(FiscalProfile, { company_id: A, nit: '800197268', dv: '4', legal_name: 'Empresa SAS', responsibility_codes: [] });
   });
 
@@ -150,7 +150,7 @@ describe('documents API, reconciliation and sale status (e2e, real MySQL)', () =
 
   describe('reconciliation and receipt status', () => {
     const mk = (over: Partial<EmissionOutbox>) =>
-      ds.manager.insert(EmissionOutbox, { company_id: A, status: 'pending', document_type: 'pos', draft: null, next_attempt_at: new Date(), ...over }).then((r) => r.identifiers[0].id as string);
+      ds.manager.insert(EmissionOutbox, { company_id: A, status: 'pending', document_type: 'invoice', draft: null, next_attempt_at: new Date(), ...over }).then((r) => r.identifiers[0].id as string);
     const orderOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     const recon = () => http().get('/fiscal/v1/admin/reconciliation');
     let failedId: string;

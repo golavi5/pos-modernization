@@ -44,8 +44,8 @@ export class PlemsiAdapter extends EmissionPort {
     return parsed.outcome === 'submitted' ? { ...parsed, issuedAt } : parsed;
   }
 
-  async getStatus(type: 'invoice' | 'pos', prefix: string, number: number, opts: StatusLookup = {}): Promise<DocumentStatus | null> {
-    const base = type === 'invoice' ? 'api/billing/invoice' : 'api/equivalent/pos';
+  async getStatus(type: 'invoice', prefix: string, number: number, opts: StatusLookup = {}): Promise<DocumentStatus | null> {
+    const base = 'api/billing/invoice';
     const by = opts.cufe ? `by=cude&value=${encodeURIComponent(opts.cufe)}` : `by=number&value=${encodeURIComponent(`${prefix}${number}`)}`;
     const res = await this.call('GET', `${base}/one?${by}`);
     if (res.status === 404) return null;

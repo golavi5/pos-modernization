@@ -58,7 +58,7 @@ describe('sales ledger (e2e, real MySQL)', () => {
     worker = app.get(OutboxWorker);
     jest.spyOn(app.get(PlemsiConfigService), 'adapterFor').mockResolvedValue(provider as unknown as never);
     for (const company_id of [A, B]) {
-      await ds.manager.insert(PlemsiConfig, { company_id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, pos_prefix: 'POS', pos_resolution: '1', invoice_prefix: 'FV', invoice_resolution: '9', credit_note_prefix: 'NC', credit_note_resolution: '8' });
+      await ds.manager.insert(PlemsiConfig, { company_id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, invoice_prefix: 'FV', invoice_resolution: '9', credit_note_prefix: 'NC', credit_note_resolution: '8' });
       await ds.manager.insert(FiscalProfile, { company_id, nit: '800197268', dv: '4', legal_name: 'Empresa SAS', responsibility_codes: [] });
     }
   });
@@ -72,8 +72,8 @@ describe('sales ledger (e2e, real MySQL)', () => {
   });
 
   /** Queues a document and lets the worker validate it at `issuedAt`. */
-  async function validate(company: string, type: 'pos' | 'invoice' | 'credit_note', lines: object[], issuedAt: string, verdict: 'accepted' | 'pending' | 'rejected' = 'accepted') {
-    const draft = type === 'pos' ? { lines } : { lines, buyer: type === 'invoice' ? buyer : null, sendEmail: false, ...(type === 'credit_note' && { reference: { number: 'FV1', cufe: 'c', issueDate: '2026-11-01' }, discrepancyCode: 2, discrepancyDescription: 'x' }) };
+  async function validate(company: string, type: 'invoice' | 'credit_note', lines: object[], issuedAt: string, verdict: 'accepted' | 'pending' | 'rejected' = 'accepted') {
+    const draft = { lines, buyer: type === 'invoice' ? buyer : null, sendEmail: false, ...(type === 'credit_note' && { reference: { number: 'FV1', cufe: 'c', issueDate: '2026-11-01' }, discrepancyCode: 2, discrepancyDescription: 'x' }) };
     const { identifiers } = await ds.manager.insert(EmissionOutbox, { company_id: company, order_id: null, document_type: type, status: 'pending', draft: draft as never, next_attempt_at: new Date(Date.now() - 1000) });
     provider.emit.mockResolvedValueOnce({ outcome: 'submitted', cude: `cufe-${identifiers[0].id}`, qr: null, verdict, reason: null, issuedAt: new Date(issuedAt) });
     await worker.tick();
@@ -83,12 +83,12 @@ describe('sales ledger (e2e, real MySQL)', () => {
   const staff = (qs = '') => request(app.getHttpServer()).get(`/fiscal/v1/admin/ledger/sales${qs}`);
 
   it('records a validated document with its own figures, once, and dates it in Colombia time', async () => {
-    const id = await validate(A, 'pos', [line(2000, 19), line(1000, 5), line(500, 0)], '2026-11-19T03:30:00Z');
+    const id = await validate(A, 'invoice', [line(2000, 19), line(1000, 5), line(500, 0)], '2026-11-19T03:30:00Z');
     const r = await staff().expect(200);
     expect(r.body.disclaimer).toContain('revisión del contador');
     expect(r.body.totals).toEqual({ documents: 1, base_total: 3500, tax_total: 430, total: 3930 });
     expect(r.body.data).toHaveLength(1);
-    expect(r.body.data[0]).toMatchObject({ document_type: 'pos', prefix: 'POS', cufe: `cufe-${id}`, issue_date: '2026-11-18', base_total: 3500, tax_total: 430, total: 3930, sign: 1, buyer_identification: null });
+    expect(r.body.data[0]).toMatchObject({ document_type: 'invoice', prefix: 'FV', cufe: `cufe-${id}`, issue_date: '2026-11-18', base_total: 3500, tax_total: 430, total: 3930, sign: 1, buyer_identification: '900123456' });
     expect(r.body.data[0].tax_breakdown).toEqual(expect.arrayContaining([expect.objectContaining({ tax_id: 1, percent: 19, tax_amount: 380, taxable_amount: 2000 })]));
     expect(JSON.stringify(r.body)).not.toContain('outbox_id');
 
@@ -98,8 +98,8 @@ describe('sales ledger (e2e, real MySQL)', () => {
   });
 
   it('only validated documents are in the book', async () => {
-    await validate(A, 'pos', [line(100, 0)], '2026-11-19T15:00:00Z', 'pending');
-    await validate(A, 'pos', [line(100, 0)], '2026-11-19T15:00:00Z', 'rejected');
+    await validate(A, 'invoice', [line(100, 0)], '2026-11-19T15:00:00Z', 'pending');
+    await validate(A, 'invoice', [line(100, 0)], '2026-11-19T15:00:00Z', 'rejected');
     expect((await staff().expect(200)).body.totals.documents).toBe(0);
     provider.getStatus.mockResolvedValue({ verdict: 'accepted', cude: 'c', qr: null, preview: null, reason: null });
     await ds.query("UPDATE fiscal_emission_outbox SET next_attempt_at = NOW() - INTERVAL 1 HOUR WHERE status = 'sent'");
@@ -117,20 +117,21 @@ describe('sales ledger (e2e, real MySQL)', () => {
   });
 
   it('filters by date range (Colombia calendar days, inclusive) and by type; totals follow the filter', async () => {
-    await validate(A, 'pos', [line(100, 0)], '2026-11-01T15:00:00Z');
-    await validate(A, 'pos', [line(200, 0)], '2026-11-10T15:00:00Z');
-    await validate(A, 'invoice', [line(400, 0)], '2026-11-10T16:00:00Z');
-    await validate(A, 'pos', [line(800, 0)], '2026-11-30T15:00:00Z');
+    await validate(A, 'invoice', [line(100, 0)], '2026-11-01T15:00:00Z');
+    await validate(A, 'invoice', [line(200, 0)], '2026-11-10T15:00:00Z');
+    await validate(A, 'credit_note', [line(400, 0)], '2026-11-10T16:00:00Z');
+    await validate(A, 'invoice', [line(800, 0)], '2026-11-30T15:00:00Z');
     const mid = await staff('?from=2026-11-10&to=2026-11-10').expect(200);
-    expect(mid.body.totals).toMatchObject({ documents: 2, total: 600 });
-    const pos = await staff('?from=2026-11-02&type=pos').expect(200);
-    expect(pos.body.totals).toMatchObject({ documents: 2, total: 1000 });
+    expect(mid.body.totals).toMatchObject({ documents: 2, total: -200 }); // invoice 200 less credit note 400
+    const inv = await staff('?from=2026-11-02&type=invoice').expect(200);
+    expect(inv.body.totals).toMatchObject({ documents: 2, total: 1000 });
     await staff('?from=11/10/2026').expect(400);
-    await staff('?type=pos+').expect(400);
+    await staff('?type=pos').expect(400); // the equivalent POS document no longer exists
+    await staff('?type=invoice+').expect(400);
   });
 
   it('paginates by cursor in chronological order; totals cover every page', async () => {
-    for (const [d, amount] of [['2026-11-03', 100], ['2026-11-01', 10], ['2026-11-02', 1]] as const) await validate(A, 'pos', [line(amount, 0)], `${d}T15:00:00Z`);
+    for (const [d, amount] of [['2026-11-03', 100], ['2026-11-01', 10], ['2026-11-02', 1]] as const) await validate(A, 'invoice', [line(amount, 0)], `${d}T15:00:00Z`);
     const p1 = await staff('?limit=2').expect(200);
     expect(p1.body.data.map((d: { total: number }) => d.total)).toEqual([10, 1]);
     expect(p1.body.totals.total).toBe(111);
@@ -142,7 +143,7 @@ describe('sales ledger (e2e, real MySQL)', () => {
   });
 
   it('is scoped to the company', async () => {
-    await validate(B, 'pos', [line(999, 0)], '2026-11-19T15:00:00Z');
+    await validate(B, 'invoice', [line(999, 0)], '2026-11-19T15:00:00Z');
     expect((await staff().expect(200)).body.totals.documents).toBe(0);
   });
 
@@ -157,7 +158,7 @@ describe('sales ledger (e2e, real MySQL)', () => {
   });
 
   it('API access needs the ledger:read scope and sees only its issuer', async () => {
-    await validate(A, 'pos', [line(100, 0)], '2026-11-19T15:00:00Z');
+    await validate(A, 'invoice', [line(100, 0)], '2026-11-19T15:00:00Z');
     const keys = app.get(ApiKeysService);
     const { key } = await keys.create(A, 'ledger', ['ledger:read']);
     const { key: noScope } = await keys.create(A, 'docs', ['documents:read']);
@@ -171,7 +172,7 @@ describe('sales ledger (e2e, real MySQL)', () => {
 
   it('validating and recording commit together: if the book write fails, the document is not left validated', async () => {
     const spy = jest.spyOn(app.get(SalesLedgerService), 'record').mockRejectedValueOnce(new Error('disk full'));
-    const id = await validate(A, 'pos', [line(100, 0)], '2026-11-19T15:00:00Z');
+    const id = await validate(A, 'invoice', [line(100, 0)], '2026-11-19T15:00:00Z');
     expect((await ds.manager.findOneByOrFail(EmissionOutbox, { id })).status).not.toBe('validated');
     expect(await ds.manager.count(LedgerSale)).toBe(0);
     spy.mockRestore();

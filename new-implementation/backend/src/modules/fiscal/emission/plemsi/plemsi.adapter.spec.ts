@@ -3,8 +3,7 @@ import { PlemsiAdapter } from './plemsi.adapter';
 
 const TOKEN = 'tok_secret_value';
 const doc: EmissionDocument = {
-  type: 'pos', prefix: 'POS', number: 7, resolution: '123',
-  softwareManufacturer: { ownerName: 'O', softwareName: 'S', companyName: 'C' },
+  type: 'invoice', prefix: 'POS', number: 7, resolution: '123', buyer: null, sendEmail: false,
   lines: [{ code: '1', description: 'A', quantity: 1, unitPrice: 1190, ivaRate: 19, subtotal: 1000, ivaAmount: 190, total: 1190 }],
 };
 
@@ -26,7 +25,7 @@ describe('PlemsiAdapter', () => {
     const { adapter, calls } = make(() => json({ success: true, data: { cude: 'c1', QRCode: 'q1' } }, 201));
     const r = await adapter.emit(doc);
     expect(r).toEqual({ outcome: 'submitted', cude: 'c1', qr: 'q1', verdict: 'pending', reason: null, issuedAt: new Date('2026-11-19T15:00:00Z') });
-    expect(calls[0].url).toBe('https://plemsi.test/api/equivalent/pos');
+    expect(calls[0].url).toBe('https://plemsi.test/api/billing/invoice');
     expect(calls[0].init.method).toBe('POST');
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
     expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
@@ -62,15 +61,15 @@ describe('PlemsiAdapter', () => {
 
   it('getStatus queries by number and maps the state', async () => {
     const { adapter, calls } = make(() => json({ data: { state: 'Emitted', cude: 'c', QRStr: 'q' } }));
-    expect(await adapter.getStatus('pos', 'POS', 7)).toMatchObject({ verdict: 'accepted', cude: 'c', qr: 'q' });
-    expect(calls[0].url).toBe('https://plemsi.test/api/equivalent/pos/one?by=number&value=POS7');
+    expect(await adapter.getStatus('invoice', 'POS', 7)).toMatchObject({ verdict: 'accepted', cude: 'c', qr: 'q' });
+    expect(calls[0].url).toBe('https://plemsi.test/api/billing/invoice/one?by=number&value=POS7');
     await adapter.getStatus('invoice', 'SETP', 9);
     expect(calls[1].url).toBe('https://plemsi.test/api/billing/invoice/one?by=number&value=SETP9');
   });
 
   it('getStatus returns null on 404 (document unknown to the provider) and is transient on 5xx', async () => {
-    expect(await make(() => new Response('', { status: 404 })).adapter.getStatus('pos', 'POS', 1)).toBeNull();
-    await expect(make(() => new Response('', { status: 502 })).adapter.getStatus('pos', 'POS', 1)).rejects.toBeInstanceOf(EmissionTransientError);
+    expect(await make(() => new Response('', { status: 404 })).adapter.getStatus('invoice', 'POS', 1)).toBeNull();
+    await expect(make(() => new Response('', { status: 502 })).adapter.getStatus('invoice', 'POS', 1)).rejects.toBeInstanceOf(EmissionTransientError);
   });
 
   it('getPdf returns base64 and filename; failure is transient', async () => {
@@ -83,21 +82,21 @@ describe('PlemsiAdapter', () => {
 
   it('getStatus by number ignores a document of another resolution or prefix, and by CUFE it skips that check', async () => {
     const other = { data: { state: 'Error', resolution_number: '999', prefix: 'POS', cude: 'old' } };
-    expect(await make(() => json(other)).adapter.getStatus('pos', 'POS', 1, { resolution: '123' })).toBeNull();
-    expect(await make(() => json({ data: { state: 'Emitted', resolution_number: '123', prefix: 'ZZ' } })).adapter.getStatus('pos', 'POS', 1, { resolution: '123' })).toBeNull();
-    expect(await make(() => json({ data: { state: 'Emitted', resolution_number: '123', prefix: 'POS' } })).adapter.getStatus('pos', 'POS', 1, { resolution: '123' })).toMatchObject({ verdict: 'accepted' });
+    expect(await make(() => json(other)).adapter.getStatus('invoice', 'POS', 1, { resolution: '123' })).toBeNull();
+    expect(await make(() => json({ data: { state: 'Emitted', resolution_number: '123', prefix: 'ZZ' } })).adapter.getStatus('invoice', 'POS', 1, { resolution: '123' })).toBeNull();
+    expect(await make(() => json({ data: { state: 'Emitted', resolution_number: '123', prefix: 'POS' } })).adapter.getStatus('invoice', 'POS', 1, { resolution: '123' })).toMatchObject({ verdict: 'accepted' });
     const byCufe = make(() => json({ data: { state: 'Emitted', resolution_number: '999', cude: 'mine' } }));
-    expect(await byCufe.adapter.getStatus('pos', 'POS', 1, { resolution: '123', cufe: 'a b' })).toMatchObject({ verdict: 'accepted' });
-    expect(byCufe.calls[0].url).toBe('https://plemsi.test/api/equivalent/pos/one?by=cude&value=a%20b');
+    expect(await byCufe.adapter.getStatus('invoice', 'POS', 1, { resolution: '123', cufe: 'a b' })).toMatchObject({ verdict: 'accepted' });
+    expect(byCufe.calls[0].url).toBe('https://plemsi.test/api/billing/invoice/one?by=cude&value=a%20b');
   });
 
   it('getStatus ignores a stale document: one dated before our first attempt is not ours', async () => {
     const stale = { data: { state: 'Error', prefix: 'POS', resolution_number: '123', date: '2024-06-05', time: '19:19:54' } };
     const firstAttempt = new Date('2026-11-19T15:00:00Z');
-    expect(await make(() => json(stale)).adapter.getStatus('pos', 'POS', 1, { resolution: '123', notBefore: firstAttempt })).toBeNull();
+    expect(await make(() => json(stale)).adapter.getStatus('invoice', 'POS', 1, { resolution: '123', notBefore: firstAttempt })).toBeNull();
     const fresh = { data: { state: 'Emitted', prefix: 'POS', resolution_number: '123', date: '2026-11-19', time: '10:00:30' } }; // 15:00:30Z
-    expect(await make(() => json(fresh)).adapter.getStatus('pos', 'POS', 1, { resolution: '123', notBefore: firstAttempt })).toMatchObject({ verdict: 'accepted' });
-    expect(await make(() => json(stale)).adapter.getStatus('pos', 'POS', 1, { resolution: '123', notBefore: firstAttempt, cufe: 'mine' })).toMatchObject({ verdict: 'rejected' }); // by CUFE: trusted
+    expect(await make(() => json(fresh)).adapter.getStatus('invoice', 'POS', 1, { resolution: '123', notBefore: firstAttempt })).toMatchObject({ verdict: 'accepted' });
+    expect(await make(() => json(stale)).adapter.getStatus('invoice', 'POS', 1, { resolution: '123', notBefore: firstAttempt, cufe: 'mine' })).toMatchObject({ verdict: 'rejected' }); // by CUFE: trusted
   });
 
   it('nextNumber starts at the range start when no number has been used yet (number: null)', async () => {

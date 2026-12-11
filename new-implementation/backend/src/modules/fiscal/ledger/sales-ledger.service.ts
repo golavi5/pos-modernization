@@ -15,7 +15,7 @@ export class SalesLedgerQueryDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
   @ApiPropertyOptional({ example: '2026-11-30', description: 'Inclusive, calendar date in Colombia' })
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
-  @ApiPropertyOptional({ enum: ['pos', 'invoice', 'credit_note'] }) @IsOptional() @IsIn(['pos', 'invoice', 'credit_note']) type?: string;
+  @ApiPropertyOptional({ enum: ['invoice', 'credit_note'] }) @IsOptional() @IsIn(['invoice', 'credit_note']) type?: string;
   @ApiPropertyOptional({ minimum: 1, maximum: 200, default: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit: number = 100;
   @ApiPropertyOptional() @IsOptional() @IsString() cursor?: string;
 }

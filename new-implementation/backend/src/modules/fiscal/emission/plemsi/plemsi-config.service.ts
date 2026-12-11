@@ -9,15 +9,13 @@ import { PlemsiConfig } from './plemsi-config.entity';
 
 export interface EmissionSettings {
   enabled: boolean;
-  pos_prefix?: string;
-  pos_resolution?: string;
   invoice_prefix?: string;
   invoice_resolution?: string;
   credit_note_prefix?: string;
   credit_note_resolution?: string;
 }
 
-const NUMBERING = ['pos_prefix', 'pos_resolution', 'invoice_prefix', 'invoice_resolution', 'credit_note_prefix', 'credit_note_resolution'] as const;
+const NUMBERING = ['invoice_prefix', 'invoice_resolution', 'credit_note_prefix', 'credit_note_resolution'] as const;
 const pick = (row: PlemsiConfig) => ({ enabled: row.emission_enabled, ...Object.fromEntries(NUMBERING.map((k) => [k, row[k]])) }) as EmissionSettings;
 const definedOnly = (dto: EmissionSettings) => Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as Partial<EmissionSettings>;
 
@@ -51,9 +49,8 @@ export class PlemsiConfigService {
     if (!row) throw new NotFoundException('Plemsi is not configured for this issuer');
     const next = { ...pick(row), ...definedOnly(dto) };
     if (next.enabled) {
-      const complete = (p: string | null | undefined, r: string | null | undefined) => !!p && !!r;
-      if (!complete(next.pos_prefix, next.pos_resolution) && !complete(next.invoice_prefix, next.invoice_resolution)) {
-        throw new BadRequestException('Configure numbering (prefix and resolution) for at least one document type to enable emission');
+      if (!next.invoice_prefix || !next.invoice_resolution) {
+        throw new BadRequestException('Configure invoice numbering (prefix and resolution) to enable emission');
       }
       if (!(await this.profiles.existsBy({ company_id: companyId }))) throw new BadRequestException('Set the fiscal profile first');
     }

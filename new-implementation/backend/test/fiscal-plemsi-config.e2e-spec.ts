@@ -89,7 +89,7 @@ describe('plemsi config (e2e, real MySQL)', () => {
     const spy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: { state: 'Emitted' } }), { status: 200 }));
     try {
       const adapter = await app.get(PlemsiConfigService).adapterFor(COMPANY_A);
-      await adapter.getStatus('pos', 'POS', 1);
+      await adapter.getStatus('invoice', 'FV', 1);
       const [url, init] = spy.mock.calls[0] as [string, RequestInit];
       expect(url.startsWith('https://pruebas.plemsi.com/')).toBe(true);
       expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
@@ -103,12 +103,13 @@ describe('plemsi config (e2e, real MySQL)', () => {
     await http().put('/fiscal/v1/admin/plemsi-config').send({ environment: 'sandbox', token: TOKEN }).expect(204);
     const patch = (b: object) => http().patch('/fiscal/v1/admin/plemsi-config/emission').send(b);
     await patch({ enabled: true }).expect(400); // no prefix/resolution
-    await patch({ enabled: true, pos_prefix: 'POS', pos_resolution: '18760' }).expect(400); // no profile
+    await patch({ enabled: true, credit_note_prefix: 'NC', credit_note_resolution: '1' }).expect(400); // invoice numbering is required
+    await patch({ enabled: true, invoice_prefix: 'FV', invoice_resolution: '18760' }).expect(400); // no profile
     await ds.query("INSERT INTO fiscal_profiles (id, company_id, nit, dv, legal_name, responsibility_codes) VALUES (UUID(), ?, '800197268', '4', 'Empresa SAS', '[]')", [COMPANY_A]);
-    await patch({ enabled: true, pos_prefix: 'POS', pos_resolution: '18760' }).expect(204);
-    expect((await http().get('/fiscal/v1/admin/plemsi-config').expect(200)).body).toMatchObject({ emission_enabled: true, pos_prefix: 'POS', pos_resolution: '18760' });
+    await patch({ enabled: true, invoice_prefix: 'FV', invoice_resolution: '18760' }).expect(204);
+    expect((await http().get('/fiscal/v1/admin/plemsi-config').expect(200)).body).toMatchObject({ emission_enabled: true, invoice_prefix: 'FV', invoice_resolution: '18760' });
     await patch({ enabled: false }).expect(204); // keeps numbering, switches off
-    expect((await http().get('/fiscal/v1/admin/plemsi-config').expect(200)).body).toMatchObject({ emission_enabled: false, pos_prefix: 'POS' });
+    expect((await http().get('/fiscal/v1/admin/plemsi-config').expect(200)).body).toMatchObject({ emission_enabled: false, invoice_prefix: 'FV' });
     await ds.query('DELETE FROM fiscal_profiles WHERE company_id = ?', [COMPANY_A]);
   });
 
