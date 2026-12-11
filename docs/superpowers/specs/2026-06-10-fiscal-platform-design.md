@@ -66,7 +66,7 @@ wira
 - `EmissionPort` with two adapters:
   - `PlemsiAdapter` — extracted from `radian` / `ApiFacturame` patterns; operative from day one.
   - `DianDirectAdapter` — UBL 2.1 per anexo técnico, XAdES signing, CUFE/CUDE, set de pruebas, contingencia numbering. Built in parallel; per-tenant switch via config.
-- Document types v1: factura electrónica de venta, notas crédito/débito, documento equivalente electrónico POS. Documento soporte: evaluate for v1.1.
+- Document types v1: factura electrónica de venta, notas crédito/débito. **Documento equivalente POS removed from scope 2026-12-11 (owner decision).** Documento soporte: evaluate for v1.1.
 - Certificate management: per-tenant digital certificate, renewal alerting. **Custody model is provisional pending ADR-007** — the AES-256-GCM-at-rest pattern from Tribuno credentials is the working assumption, not a decision. Until ADR-007 lands, no real tenant signing key may be persisted: Phase 1 scaffolding uses test certificates only, behind a custody interface that both an encrypted software keystore and an HSM can satisfy.
 
 ### 4.2 Reception
