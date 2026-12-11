@@ -193,6 +193,12 @@ describe('documents API, reconciliation and sale status (e2e, real MySQL)', () =
       await http().post(`/fiscal/v1/admin/reconciliation/${other}/requeue`).expect(404);
     });
 
+    it('does not requeue a legacy POS document', async () => {
+      const legacy = await mk({ order_id: orderOf(8), status: 'failed', document_type: 'pos' as never });
+      await http().post(`/fiscal/v1/admin/reconciliation/${legacy}/requeue`).expect(409);
+      expect(await ds.manager.findOneByOrFail(EmissionOutbox, { id: legacy })).toMatchObject({ status: 'failed' });
+    });
+
     it('sale status for the receipt: not_applicable, pending, attention, validated with CUFE and QR', async () => {
       const status = async (n: number) => (await http().get(`/fiscal/v1/sales/${orderOf(n)}/status`).expect(200)).body;
       expect(await status(99)).toEqual({ status: 'not_applicable' });
