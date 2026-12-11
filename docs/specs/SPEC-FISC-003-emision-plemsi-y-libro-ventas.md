@@ -5,7 +5,7 @@
 Origen: [diseño](../superpowers/specs/2026-06-10-fiscal-platform-design.md) §4.1, §4.3, OQ-8 (asíncrono por outbox transaccional, aceptado 2026-11-10).
 
 ## 1. Objetivo
-Emitir factura, nota crédito y documento equivalente POS a través de Plemsi, detrás de `EmissionPort`, sin bloquear la caja. Es lo que ya pagan 3 clientes (88 COP por documento).
+Emitir factura y nota crédito (el documento equivalente POS sale del alcance, 2026-12-11) a través de Plemsi, detrás de `EmissionPort`, sin bloquear la caja. Es lo que ya pagan 3 clientes (88 COP por documento).
 
 ## 2. Corrección al diseño
 El diseño decía "extraer `PlemsiAdapter` de radian". **No existe:** `radian/lib/dian-api.ts` solo envía eventos RADIAN. El cliente de emisión está en `ApiFacturame` en C# (`PlemsiApi.cs`, `DianPayloadBuilder.cs`, con pruebas de rechazo). Aquí es **trabajo nuevo en TypeScript** usando ese código como especificación.
@@ -18,7 +18,7 @@ El diseño decía "extraer `PlemsiAdapter` de radian". **No existe:** `radian/li
 - La fecha y hora del documento deben ser el momento de transmisión (reglas FAD09b/FAD09e, observado por ApiFacturame): el adaptador las fija en cada envío.
 
 ## 3. Tareas
-- **T-01** `EmissionPort`: emitir, consultar estado, obtener PDF/XML. Tipos de documento v1: factura de venta, nota crédito, nota débito, documento equivalente POS.
+- **T-01** `EmissionPort`: emitir, consultar estado, obtener PDF/XML. Tipos de documento v1: factura de venta, nota crédito, nota débito. (El documento equivalente POS se construyó aquí pero queda fuera de alcance desde 2026-12-11; retiro del código pendiente.)
 - **T-02** `PlemsiAdapter` en TypeScript (factura, nota crédito, POS, consulta, numeración restante), con tiempos de espera y sin registrar cargas ni tokens. El token de Plemsi por emisor se guarda cifrado (en radian está en texto plano).
 - **T-03** Pruebas de contrato del adaptador portando los casos de `PlemsiPayloadRejectionTests`.
 - **T-04** Tabla `fiscal_emission_outbox` (`order_id` único, estado, intentos, próximo intento) y su inserción **dentro** de la transacción de `PaymentsService.recordPayment`, por interfaz pública del módulo fiscal.

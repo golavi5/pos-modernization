@@ -61,4 +61,4 @@ M5.
 > [FISC-006](SPEC-FISC-006-agente-contable-wira.md) (agente Wira) y
 > [FISC-007](SPEC-FISC-007-catalogo-reglas-fiscales.md) (catálogo de reglas, bloqueado).
 > Dos correcciones al diseño salieron al revisar el código: radian **no** tiene cliente de emisión por Plemsi
-> (está en ApiFacturame, en C#), y el documento equivalente POS **no** está cubierto por el spike ni por el anexo de factura.
+> (está en ApiFacturame, en C#), y el documento equivalente POS **no** está cubierto por el spike ni por el anexo de factura (decisión 2026-12-11: sale del alcance; solo factura electrónica).
