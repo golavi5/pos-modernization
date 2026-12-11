@@ -28,7 +28,6 @@ describe('outbox worker (e2e, real MySQL)', () => {
   let ds: DataSource;
   let worker: OutboxWorker;
   const provider = { emit: jest.fn(), getStatus: jest.fn(), nextNumber: jest.fn(), getPdf: jest.fn() };
-  let n = 0;
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
@@ -63,8 +62,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
   });
 
   async function seed(over: Partial<EmissionOutbox> = {}): Promise<EmissionOutbox> {
-    const id = `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
-    const res = await ds.manager.insert(EmissionOutbox, { company_id: CO, order_id: id, document_type: 'invoice', status: 'pending', draft, next_attempt_at: later(-1000), ...over });
+    const res = await ds.manager.insert(EmissionOutbox, { company_id: CO, document_type: 'invoice', status: 'pending', draft, next_attempt_at: later(-1000), ...over });
     return ds.manager.findOneByOrFail(EmissionOutbox, { id: res.identifiers[0].id });
   }
   const reload = (r: EmissionOutbox) => ds.manager.findOneByOrFail(EmissionOutbox, { id: r.id });
@@ -209,7 +207,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
   });
 
   it('invoices use the invoice numbering, are sent as invoices and their status is looked up on the invoice endpoint', async () => {
-    const row = await seed({ order_id: null, document_type: 'invoice', draft: { ...draft, buyer: null, sendEmail: false } as never });
+    const row = await seed({ document_type: 'invoice', draft: { ...draft, buyer: null, sendEmail: false } as never });
     provider.nextNumber.mockResolvedValue(41);
     provider.emit.mockResolvedValue({ ...accepted, verdict: 'pending' });
     await worker.tick(NOW);
@@ -224,7 +222,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
   });
 
   it('a document type with no numbering configured fails with a reason instead of being sent', async () => {
-    const row = await seed({ order_id: null, document_type: 'credit_note', draft: draft as never });
+    const row = await seed({ document_type: 'credit_note', draft: draft as never });
     await worker.tick(NOW);
     expect(provider.emit).not.toHaveBeenCalled();
     expect(await reload(row)).toMatchObject({ status: 'failed' });

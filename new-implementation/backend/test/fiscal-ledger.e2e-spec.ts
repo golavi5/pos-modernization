@@ -74,7 +74,7 @@ describe('sales ledger (e2e, real MySQL)', () => {
   /** Queues a document and lets the worker validate it at `issuedAt`. */
   async function validate(company: string, type: 'invoice' | 'credit_note', lines: object[], issuedAt: string, verdict: 'accepted' | 'pending' | 'rejected' = 'accepted') {
     const draft = { lines, buyer: type === 'invoice' ? buyer : null, sendEmail: false, ...(type === 'credit_note' && { reference: { number: 'FV1', cufe: 'c', issueDate: '2026-11-01' }, discrepancyCode: 2, discrepancyDescription: 'x' }) };
-    const { identifiers } = await ds.manager.insert(EmissionOutbox, { company_id: company, order_id: null, document_type: type, status: 'pending', draft: draft as never, next_attempt_at: new Date(Date.now() - 1000) });
+    const { identifiers } = await ds.manager.insert(EmissionOutbox, { company_id: company, document_type: type, status: 'pending', draft: draft as never, next_attempt_at: new Date(Date.now() - 1000) });
     provider.emit.mockResolvedValueOnce({ outcome: 'submitted', cude: `cufe-${identifiers[0].id}`, qr: null, verdict, reason: null, issuedAt: new Date(issuedAt) });
     await worker.tick();
     return identifiers[0].id as string;

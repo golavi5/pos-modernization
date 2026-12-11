@@ -12,10 +12,6 @@ export class EmissionOutbox {
   @Column({ type: 'char', length: 36 })
   company_id: string;
 
-  /** Legacy: set only on rows queued by the removed sale-close flow. Null for documents emitted through the API (MySQL allows many NULLs in a unique index). */
-  @Column({ type: 'char', length: 36, unique: true, nullable: true })
-  order_id: string | null;
-
   @Column({ type: 'varchar', length: 16 })
   document_type: OutboxDocumentType;
 
