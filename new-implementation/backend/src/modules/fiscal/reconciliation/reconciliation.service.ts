@@ -8,11 +8,6 @@ import { EmissionOutbox } from '../outbox/outbox.entity';
 export const STUCK_AFTER_MS = 30 * 60_000;
 export const STUCK_AFTER_ATTEMPTS = 3;
 
-export type ReceiptStatus =
-  | { status: 'not_applicable' }
-  | { status: 'pending' | 'attention' }
-  | { status: 'validated'; prefix: string | null; number: number | null; cufe: string | null; qr: string | null };
-
 @Injectable()
 export class ReconciliationService {
   constructor(@InjectRepository(EmissionOutbox) private readonly outbox: Repository<EmissionOutbox>) {}
@@ -56,13 +51,5 @@ export class ReconciliationService {
     // Legacy rows from the removed POS equivalent document: the worker can no longer emit them.
     if ((row.document_type as string) === 'pos') throw new ConflictException('POS equivalent documents were removed and cannot be requeued');
     await this.outbox.update(row.id, { status: 'pending', attempts: 0, last_error: null, next_attempt_at: new Date() });
-  }
-
-  /** What a cashier's receipt shows for a sale. No row = fiscal is not in use for this sale. */
-  async forSale(companyId: string, orderId: string): Promise<ReceiptStatus> {
-    const row = await this.outbox.findOneBy({ company_id: companyId, order_id: orderId });
-    if (!row) return { status: 'not_applicable' };
-    if (row.status === 'validated') return { status: 'validated', prefix: row.prefix, number: row.number, cufe: row.cufe, qr: row.qr };
-    return { status: row.status === 'pending' || row.status === 'sent' ? 'pending' : 'attention' };
   }
 }
