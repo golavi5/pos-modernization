@@ -53,6 +53,8 @@ export class ReconciliationService {
     const row = await this.outbox.findOneBy({ id, company_id: companyId });
     if (!row) throw new NotFoundException('Document not found');
     if (row.status !== 'failed') throw new ConflictException('Only failed documents can be requeued');
+    // Legacy rows from the removed POS equivalent document: the worker can no longer emit them.
+    if ((row.document_type as string) === 'pos') throw new ConflictException('POS equivalent documents were removed and cannot be requeued');
     await this.outbox.update(row.id, { status: 'pending', attempts: 0, last_error: null, next_attempt_at: new Date() });
   }
 

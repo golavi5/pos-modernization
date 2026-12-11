@@ -3,7 +3,7 @@ import { colombiaDate, toLedgerEntry } from './sales-ledger.mapper';
 
 const line = (over: object) => ({ code: 'A', description: 'A', quantity: 1, unitPrice: 0, ivaRate: 0, subtotal: 0, ivaAmount: 0, total: 0, ...over });
 const row = (over: Partial<EmissionOutbox>): EmissionOutbox =>
-  ({ id: 'o1', company_id: 'c1', document_type: 'pos', prefix: 'POS', number: 5, cufe: 'cufe', issued_at: new Date('2026-11-19T15:00:00Z'), draft: null, ...over }) as EmissionOutbox;
+  ({ id: 'o1', company_id: 'c1', document_type: 'invoice', prefix: 'POS', number: 5, cufe: 'cufe', issued_at: new Date('2026-11-19T15:00:00Z'), draft: null, ...over }) as EmissionOutbox;
 
 describe('colombiaDate', () => {
   it('uses the Colombia calendar day (UTC-5), not the UTC one', () => {
@@ -22,17 +22,17 @@ describe('toLedgerEntry', () => {
   ];
 
   it('takes the document own figures: one tax total per rate, bag tax included in tax_total', () => {
-    const e = toLedgerEntry(row({ draft: { lines } }), new Date());
-    expect(e).toMatchObject({ base_total: 3500, tax_total: 580, total: 4080, sign: 1, document_type: 'pos', prefix: 'POS', number: 5, cufe: 'cufe', buyer_identification: null, buyer_name: null });
+    const e = toLedgerEntry(row({ draft: { lines, buyer: null, sendEmail: false } }), new Date());
+    expect(e).toMatchObject({ base_total: 3500, tax_total: 580, total: 4080, sign: 1, document_type: 'invoice', prefix: 'POS', number: 5, cufe: 'cufe', buyer_identification: null, buyer_name: null });
     expect((e.tax_breakdown as { percent: number; tax_id: number }[]).map((t) => [t.tax_id, t.percent])).toEqual([[1, 5], [1, 19], [10, 0], [1, 0]]);
   });
 
   it('dates the entry by the send moment in Colombia time', () => {
-    expect(toLedgerEntry(row({ draft: { lines }, issued_at: new Date('2026-11-19T03:30:00Z') }), new Date()).issue_date).toBe('2026-11-18');
+    expect(toLedgerEntry(row({ draft: { lines, buyer: null, sendEmail: false }, issued_at: new Date('2026-11-19T03:30:00Z') }), new Date()).issue_date).toBe('2026-11-18');
   });
 
   it('falls back to the given moment when the send moment is unknown', () => {
-    const e = toLedgerEntry(row({ draft: { lines }, issued_at: null }), new Date('2026-01-01T12:00:00Z'));
+    const e = toLedgerEntry(row({ draft: { lines, buyer: null, sendEmail: false }, issued_at: null }), new Date('2026-01-01T12:00:00Z'));
     expect(e.issued_at).toEqual(new Date('2026-01-01T12:00:00Z'));
     expect(e.issue_date).toBe('2026-01-01');
   });

@@ -3,16 +3,16 @@
  * against Plemsi's SANDBOX with a throwaway MySQL, and print a REDACTED summary.
  *
  *   docker run -d --name pos-sandbox-db -e MYSQL_ROOT_PASSWORD=locktest -e MYSQL_DATABASE=pos_lock_test -p 3319:3306 mysql:8.0
- *   npx ts-node --transpile-only scripts/fiscal-sandbox-run.ts <env-file> [--check] [--skip-pos]
+ *   npx ts-node --transpile-only scripts/fiscal-sandbox-run.ts <env-file> [--check]
  *
  * The env file (chmod 600, outside the repo) holds the credentials; this script never
  * prints or logs them and everything it prints passes through `redact`. It writes
  * nothing to the repo. `--check` only validates the file; it makes no network call.
  *
  * Variables: PLEMSI_SANDBOX_TOKEN, ISSUER_NIT (with DV, e.g. 900123456-8), ISSUER_LEGAL_NAME,
- * POS_PREFIX, POS_RESOLUTION, INVOICE_PREFIX, INVOICE_RESOLUTION, CREDIT_NOTE_PREFIX,
+ * INVOICE_PREFIX, INVOICE_RESOLUTION, CREDIT_NOTE_PREFIX,
  * CREDIT_NOTE_RESOLUTION; optional PLEMSI_SANDBOX_BASE_URL (https only).
- * `--skip-pos` runs only the invoice and the credit note that reverses it.
+ * Runs an invoice, then the credit note that reverses it.
  */
 process.env.NODE_ENV = 'test'; // the worker is driven by hand below, not by its timer
 import 'reflect-metadata';
@@ -31,11 +31,10 @@ import { FiscalModule } from '../src/modules/fiscal/fiscal.module';
 import { FiscalProfile } from '../src/modules/fiscal/fiscal-profile/entities/fiscal-profile.entity';
 import { splitNit } from '../src/modules/fiscal/fiscal-profile/nit';
 import { LedgerSale } from '../src/modules/fiscal/ledger/ledger-sale.entity';
-import { FiscalEmissionService } from '../src/modules/fiscal/outbox/fiscal-emission.service';
 import { EmissionOutbox } from '../src/modules/fiscal/outbox/outbox.entity';
 import { OutboxWorker } from '../src/modules/fiscal/outbox/outbox.worker';
 
-const REQUIRED = ['PLEMSI_SANDBOX_TOKEN', 'ISSUER_NIT', 'ISSUER_LEGAL_NAME', 'POS_PREFIX', 'POS_RESOLUTION', 'INVOICE_PREFIX', 'INVOICE_RESOLUTION', 'CREDIT_NOTE_PREFIX', 'CREDIT_NOTE_RESOLUTION'] as const;
+const REQUIRED = ['PLEMSI_SANDBOX_TOKEN', 'ISSUER_NIT', 'ISSUER_LEGAL_NAME', 'INVOICE_PREFIX', 'INVOICE_RESOLUTION', 'CREDIT_NOTE_PREFIX', 'CREDIT_NOTE_RESOLUTION'] as const;
 type Key = (typeof REQUIRED)[number] | 'PLEMSI_SANDBOX_BASE_URL';
 
 function loadEnv(path: string): Record<Key, string | undefined> {
@@ -90,7 +89,6 @@ const line19 = { code: 'SANDBOX-1', description: 'Producto de prueba', quantity:
 async function main() {
   const [file, ...flags] = process.argv.slice(2);
   const flag = flags.includes('--check') ? '--check' : undefined;
-  const skipPos = flags.includes('--skip-pos');
   if (!file) throw new Error('usage: fiscal-sandbox-run.ts <env-file> [--check]');
   const env = loadEnv(file);
   const missing = REQUIRED.filter((k) => !env[k]);
@@ -127,17 +125,17 @@ async function main() {
   await ds.manager.insert(FiscalProfile, { company_id: company, nit: nit.base, dv: nit.dv, legal_name: env.ISSUER_LEGAL_NAME!, responsibility_codes: [] });
   await configs.set(company, 'sandbox', env.PLEMSI_SANDBOX_TOKEN!);
   await configs.configureEmission(company, {
-    enabled: true, pos_prefix: env.POS_PREFIX, pos_resolution: env.POS_RESOLUTION, invoice_prefix: env.INVOICE_PREFIX,
+    enabled: true, invoice_prefix: env.INVOICE_PREFIX,
     invoice_resolution: env.INVOICE_RESOLUTION, credit_note_prefix: env.CREDIT_NOTE_PREFIX, credit_note_resolution: env.CREDIT_NOTE_RESOLUTION,
   });
   const adapter = await configs.adapterFor(company);
   const summary: Record<string, unknown> = {};
 
   // Probes that need no document: remaining numbering and the 404 behaviour.
-  for (const [label, resolution, prefix] of [['pos', env.POS_RESOLUTION!, env.POS_PREFIX!], ['invoice', env.INVOICE_RESOLUTION!, env.INVOICE_PREFIX!], ['credit_note', env.CREDIT_NOTE_RESOLUTION!, env.CREDIT_NOTE_PREFIX!]] as const) {
+  for (const [label, resolution, prefix] of [['invoice', env.INVOICE_RESOLUTION!, env.INVOICE_PREFIX!], ['credit_note', env.CREDIT_NOTE_RESOLUTION!, env.CREDIT_NOTE_PREFIX!]] as const) {
     try { summary[`nextNumber.${label}`] = await adapter.nextNumber(resolution, prefix); } catch (e) { summary[`nextNumber.${label}`] = `ERROR ${(e as Error).message}`; }
   }
-  try { summary['getStatus.unknownDocument'] = (await adapter.getStatus('pos', env.POS_PREFIX!, 987654321)) ?? 'null (404)'; } catch (e) { summary['getStatus.unknownDocument'] = `ERROR ${(e as Error).message}`; }
+  try { summary['getStatus.unknownDocument'] = (await adapter.getStatus('invoice', env.INVOICE_PREFIX!, 987654321)) ?? 'null (404)'; } catch (e) { summary['getStatus.unknownDocument'] = `ERROR ${(e as Error).message}`; }
   log(`probes: ${JSON.stringify(summary)}`);
 
   async function drive(label: string, id: string, maxSeconds = 300): Promise<EmissionOutbox> {
@@ -155,24 +153,8 @@ async function main() {
     return ds.manager.findOneByOrFail(EmissionOutbox, { id });
   }
 
-  // 1. POS, queued exactly as a closed sale queues it.
-  let posOk = skipPos;
-  if (skipPos) log('pos: skipped (--skip-pos)');
-  else {
-    const facade = app.get(FiscalEmissionService);
-    const orderId = randomUUID();
-    await ds.transaction((m) => facade.enqueuePos(m, { companyId: company, orderId, draft: { lines: [{ code: 'SANDBOX-1', description: 'Producto de prueba', quantity: 1, unitPrice: 10000, ivaRate: 19, subtotal: 10000, ivaAmount: 1900, total: 11900 }], headNote: 'Prueba sandbox' } }));
-    const pos = await drive('pos', (await ds.manager.findOneByOrFail(EmissionOutbox, { order_id: orderId })).id);
-    summary.pos = { status: pos.status, cufe: mask(pos.cufe), qr: pos.qr ? 'present' : 'none', error: pos.last_error };
-    summary['nextNumber.pos.afterEmit'] = await adapter.nextNumber(env.POS_RESOLUTION!, env.POS_PREFIX!).catch((e: Error) => `ERROR ${e.message}`);
-    if (pos.status === 'validated' && pos.cufe) {
-      try { const pdf = await adapter.getPdf(pos.cufe); summary['pdf.pos'] = `ok, ${pdf.base64.length} base64 chars, filename present=${!!pdf.filename}`; } catch (e) { summary['pdf.pos'] = `ERROR ${(e as Error).message}`; }
-    }
-    posOk = pos.status === 'validated';
-  }
-
-  if (!posOk) { log('POS not validated: stopping here (invoice and credit note only follow an accepted POS unless --skip-pos).'); } else {
-    // 2. Invoice (final consumer) through the documents API service.
+  {
+    // 1. Invoice (final consumer) through the documents API service.
     const docs = app.get(DocumentsService);
     const inv = await docs.create(company, { type: 'invoice', lines: [line19] } as never);
     const invRow = await drive('invoice', inv.id);
@@ -181,7 +163,7 @@ async function main() {
       try { const pdf = await adapter.getPdf(invRow.cufe); summary['pdf.invoice'] = `ok, ${pdf.base64.length} base64 chars, filename present=${!!pdf.filename}`; } catch (e) { summary['pdf.invoice'] = `ERROR ${(e as Error).message}`; }
       const led = await ds.manager.findOneByOrFail(LedgerSale, { outbox_id: invRow.id });
       summary.ledgerAfterInvoice = { type: led.document_type, base: led.base_total, tax: led.tax_total, total: led.total, date: led.issue_date };
-      // 3. Credit note reversing it.
+      // 2. Credit note reversing it.
       const cn = await docs.create(company, {
         type: 'credit_note', lines: [line19], reference: { number: `${invRow.prefix}${invRow.number}`, cufe: invRow.cufe, issue_date: led.issue_date },
         discrepancy_code: 2, discrepancy_description: 'Anulación solicitada por el emisor',

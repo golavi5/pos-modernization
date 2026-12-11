@@ -4,7 +4,7 @@
  * tax rules (those live in SPEC-FISC-007). `unitPrice` is the `price_amount` sent
  * to the provider, exactly as the caller defines it.
  */
-export type DocumentType = 'invoice' | 'credit_note' | 'pos';
+export type DocumentType = 'invoice' | 'credit_note';
 
 export interface EmissionLine {
   code: string;
@@ -67,12 +67,7 @@ export interface CreditNoteDocument extends DocumentBase {
   discrepancyDescription: string;
 }
 
-export interface PosDocument extends DocumentBase {
-  type: 'pos';
-  softwareManufacturer: { ownerName: string; softwareName: string; companyName: string };
-}
-
-export type EmissionDocument = InvoiceDocument | CreditNoteDocument | PosDocument;
+export type EmissionDocument = InvoiceDocument | CreditNoteDocument;
 
 export type DianVerdict = 'accepted' | 'rejected' | 'pending';
 
@@ -124,7 +119,7 @@ export abstract class EmissionPort {
    * hit a document of another resolution in the same account (seen in the sandbox), so
    * pass the resolution (checked) and, once known, the CUFE (preferred).
    */
-  abstract getStatus(type: 'invoice' | 'pos', prefix: string, number: number, opts?: StatusLookup): Promise<DocumentStatus | null>;
+  abstract getStatus(type: 'invoice', prefix: string, number: number, opts?: StatusLookup): Promise<DocumentStatus | null>;
   abstract getPdf(cude: string): Promise<PdfResult>;
   /** Next free number of an authorised range, from the provider's remaining-numbers view. */
   abstract nextNumber(resolution: string, prefix: string): Promise<number>;

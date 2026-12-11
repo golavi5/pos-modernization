@@ -1,4 +1,4 @@
-import { Buyer, CreditNoteDocument, EmissionDocument, InvoiceDocument, PosDocument } from '../emission.types';
+import { Buyer, CreditNoteDocument, EmissionDocument, InvoiceDocument } from '../emission.types';
 import { COLOMBIA_TZ, DEFAULT_PAYMENT } from './plemsi.constants';
 import { buildAllTaxTotals, buildHeaderTotals, buildItems } from './plemsi.items';
 
@@ -78,25 +78,9 @@ function creditNote(d: CreditNoteDocument, now: Date) {
   };
 }
 
-function pos(d: PosDocument, now: Date) {
-  const { date, time } = colombiaStamp(now);
-  const c = common(d, date);
-  return {
-    softwareManufacturer: {
-      ownerName: d.softwareManufacturer.ownerName,
-      softwareName: d.softwareManufacturer.softwareName,
-      companyName: d.softwareManufacturer.companyName,
-    },
-    date,
-    time,
-    ...c,
-  };
-}
-
 export const PLEMSI_EMIT_PATH = {
   invoice: 'api/billing/invoice',
   credit_note: 'api/billing/credit',
-  pos: 'api/equivalent/pos',
 } as const;
 
 export function buildPayload(d: EmissionDocument, now: Date): object {
@@ -105,7 +89,5 @@ export function buildPayload(d: EmissionDocument, now: Date): object {
       return invoice(d, now);
     case 'credit_note':
       return creditNote(d, now);
-    case 'pos':
-      return pos(d, now);
   }
 }

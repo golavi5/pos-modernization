@@ -17,18 +17,10 @@ const LEASE_MS = 2 * 60_000;
 const BASE_BACKOFF_MS = 15_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
 const MAX_ATTEMPTS = 12;
-const SOFTWARE_NAME = 'Plemsi'; // VERIFY: softwareManufacturer.softwareName, as sent by ApiFacturame
-
-/** Credit notes are looked up on the invoice endpoint, as ApiFacturame does (VERIFY against the sandbox). */
-const statusKind = (t: OutboxDocumentType): 'invoice' | 'pos' => (t === 'pos' ? 'pos' : 'invoice');
 
 function numberingFor(cfg: PlemsiConfig, t: OutboxDocumentType): { prefix: string; resolution: string } | null {
   const [prefix, resolution] =
-    t === 'pos'
-      ? [cfg.pos_prefix, cfg.pos_resolution]
-      : t === 'invoice'
-        ? [cfg.invoice_prefix, cfg.invoice_resolution]
-        : [cfg.credit_note_prefix, cfg.credit_note_resolution];
+    t === 'invoice' ? [cfg.invoice_prefix, cfg.invoice_resolution] : [cfg.credit_note_prefix, cfg.credit_note_resolution];
   return prefix && resolution ? { prefix, resolution } : null;
 }
 
@@ -112,7 +104,7 @@ export class OutboxWorker implements OnApplicationBootstrap, OnApplicationShutdo
 
   private async process(row: EmissionOutbox, adapter: EmissionPort, now: Date): Promise<void> {
     if (row.status === 'sent') {
-      const st = await adapter.getStatus(statusKind(row.document_type), row.prefix!, row.number!, { resolution: row.resolution ?? undefined, cufe: row.cufe, notBefore: row.created_at });
+      const st = await adapter.getStatus('invoice', row.prefix!, row.number!, { resolution: row.resolution ?? undefined, cufe: row.cufe, notBefore: row.created_at });
       return this.applyStatus(row, st, now);
     }
     const cfg = await this.cfgRepo.findOneByOrFail({ company_id: row.company_id });
@@ -135,18 +127,11 @@ export class OutboxWorker implements OnApplicationBootstrap, OnApplicationShutdo
     }
     if (row.attempts > 0) {
       // An earlier attempt may have reached the provider before failing on our side.
-      const known = await adapter.getStatus(statusKind(row.document_type), row.prefix!, row.number, { resolution: row.resolution ?? undefined, cufe: row.cufe, notBefore: row.created_at });
+      const known = await adapter.getStatus('invoice', row.prefix!, row.number, { resolution: row.resolution ?? undefined, cufe: row.cufe, notBefore: row.created_at });
       if (known) return this.applyStatus(row, known, now);
     }
     const numbered = { prefix: row.prefix!, number: row.number, resolution: row.resolution! };
-    const doc = {
-      ...row.draft,
-      ...numbered,
-      type: row.document_type,
-      ...(row.document_type === 'pos' && {
-        softwareManufacturer: { ownerName: profile.legal_name, softwareName: SOFTWARE_NAME, companyName: profile.legal_name },
-      }),
-    } as EmissionDocument;
+    const doc = { ...row.draft, ...numbered, type: row.document_type } as EmissionDocument;
     return this.applyEmit(row, await adapter.emit(doc), now);
   }
 

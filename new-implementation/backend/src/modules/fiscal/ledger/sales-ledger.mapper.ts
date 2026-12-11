@@ -15,7 +15,7 @@ export function toLedgerEntry(row: EmissionOutbox, fallbackIssuedAt: Date): Omit
   const header = buildHeaderTotals(lines);
   const taxes = buildAllTaxTotals(lines);
   const issuedAt = row.issued_at ?? fallbackIssuedAt;
-  const buyer = row.document_type === 'pos' ? null : (row.draft as InvoiceDraft | null)?.buyer ?? null;
+  const buyer = (row.draft as InvoiceDraft | null)?.buyer ?? null;
   return {
     company_id: row.company_id,
     outbox_id: row.id,

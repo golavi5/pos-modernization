@@ -9,11 +9,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { LoggerModule } from 'nestjs-pino';
 import { DataSource } from 'typeorm';
 import { dataSourceOptions } from '../src/database/data-source';
-import { EmissionDocument, EmissionTransientError, PosDocument } from '../src/modules/fiscal/emission/emission.types';
+import { EmissionDocument, EmissionTransientError } from '../src/modules/fiscal/emission/emission.types';
 import { PlemsiConfig } from '../src/modules/fiscal/emission/plemsi/plemsi-config.entity';
 import { PlemsiConfigService } from '../src/modules/fiscal/emission/plemsi/plemsi-config.service';
 import { FiscalProfile } from '../src/modules/fiscal/fiscal-profile/entities/fiscal-profile.entity';
-import { FiscalEmissionService } from '../src/modules/fiscal/outbox/fiscal-emission.service';
 import { EmissionOutbox } from '../src/modules/fiscal/outbox/outbox.entity';
 import { OutboxWorker, backoffMs } from '../src/modules/fiscal/outbox/outbox.worker';
 
@@ -21,14 +20,13 @@ const CO = '11111111-1111-4111-8111-111111111111';
 const CO_NO_PROFILE = '22222222-2222-4222-8222-222222222222';
 const NOW = new Date('2026-11-19T15:00:00Z');
 const later = (ms: number) => new Date(NOW.getTime() + ms);
-const draft = { lines: [{ code: 'A', description: 'Item', quantity: 1, unitPrice: 100, ivaRate: 0, subtotal: 100, ivaAmount: 0, total: 100 }] };
+const draft = { buyer: null, sendEmail: false, lines: [{ code: 'A', description: 'Item', quantity: 1, unitPrice: 100, ivaRate: 0, subtotal: 100, ivaAmount: 0, total: 100 }] };
 const accepted = { outcome: 'submitted' as const, cude: 'cude-1', qr: 'qr-1', verdict: 'accepted' as const, reason: null };
 
 describe('outbox worker (e2e, real MySQL)', () => {
   let app: INestApplication;
   let ds: DataSource;
   let worker: OutboxWorker;
-  let facade: FiscalEmissionService;
   const provider = { emit: jest.fn(), getStatus: jest.fn(), nextNumber: jest.fn(), getPdf: jest.fn() };
   let n = 0;
 
@@ -48,10 +46,9 @@ describe('outbox worker (e2e, real MySQL)', () => {
     await app.init();
     ds = app.get(DataSource);
     worker = app.get(OutboxWorker);
-    facade = app.get(FiscalEmissionService);
     jest.spyOn(app.get(PlemsiConfigService), 'adapterFor').mockResolvedValue(provider as unknown as never);
     for (const company_id of [CO, CO_NO_PROFILE]) {
-      await ds.manager.insert(PlemsiConfig, { company_id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, pos_prefix: 'POS', pos_resolution: '18760', invoice_prefix: 'FV', invoice_resolution: '99' });
+      await ds.manager.insert(PlemsiConfig, { company_id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true, invoice_prefix: 'FV', invoice_resolution: '18760' });
     }
     await ds.manager.insert(FiscalProfile, { company_id: CO, nit: '800197268', dv: '4', legal_name: 'Empresa SAS', responsibility_codes: ['O-13'] });
   });
@@ -67,7 +64,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
 
   async function seed(over: Partial<EmissionOutbox> = {}): Promise<EmissionOutbox> {
     const id = `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
-    const res = await ds.manager.insert(EmissionOutbox, { company_id: CO, order_id: id, status: 'pending', draft, next_attempt_at: later(-1000), ...over });
+    const res = await ds.manager.insert(EmissionOutbox, { company_id: CO, order_id: id, document_type: 'invoice', status: 'pending', draft, next_attempt_at: later(-1000), ...over });
     return ds.manager.findOneByOrFail(EmissionOutbox, { id: res.identifiers[0].id });
   }
   const reload = (r: EmissionOutbox) => ds.manager.findOneByOrFail(EmissionOutbox, { id: r.id });
@@ -76,9 +73,9 @@ describe('outbox worker (e2e, real MySQL)', () => {
     const row = await seed();
     provider.emit.mockResolvedValue(accepted);
     await worker.tick(NOW);
-    const sent = provider.emit.mock.calls[0][0] as PosDocument;
-    expect(sent).toMatchObject({ type: 'pos', prefix: 'POS', number: 100, resolution: '18760', softwareManufacturer: { ownerName: 'Empresa SAS', companyName: 'Empresa SAS' } });
-    expect(await reload(row)).toMatchObject({ status: 'validated', number: 100, prefix: 'POS', cufe: 'cude-1', qr: 'qr-1', last_error: null });
+    const sent = provider.emit.mock.calls[0][0] as EmissionDocument;
+    expect(sent).toMatchObject({ type: 'invoice', prefix: 'FV', number: 100, resolution: '18760' });
+    expect(await reload(row)).toMatchObject({ status: 'validated', number: 100, prefix: 'FV', cufe: 'cude-1', qr: 'qr-1', last_error: null });
   });
 
   it('verdict not attached yet: row goes to sent and later ticks only poll, never re-emit', async () => {
@@ -95,7 +92,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
     provider.getStatus.mockResolvedValue({ verdict: 'accepted', cude: 'cude-1', qr: 'qr-1', preview: null, reason: null });
     await worker.tick(later(backoffMs(1) + 1000));
     expect(provider.emit).toHaveBeenCalledTimes(1);
-    expect(provider.getStatus).toHaveBeenCalledWith('pos', 'POS', 100, expect.objectContaining({ resolution: '18760', cufe: 'cude-1' }));
+    expect(provider.getStatus).toHaveBeenCalledWith('invoice', 'FV', 100, expect.objectContaining({ resolution: '18760', cufe: 'cude-1' }));
     expect((await reload(row)).status).toBe('validated');
   });
 
@@ -112,12 +109,12 @@ describe('outbox worker (e2e, real MySQL)', () => {
     provider.emit.mockResolvedValue(accepted);
     await worker.tick(later(backoffMs(1) + 1));
     expect(provider.nextNumber).toHaveBeenCalledTimes(1);
-    expect((provider.emit.mock.calls[1][0] as PosDocument).number).toBe(100);
+    expect((provider.emit.mock.calls[1][0] as EmissionDocument).number).toBe(100);
     expect(await reload(row)).toMatchObject({ status: 'validated', number: 100 });
   });
 
   it('if the provider already has the document after a failed attempt, it is not emitted again', async () => {
-    const row = await seed({ attempts: 1, number: 100, prefix: 'POS', resolution: '18760' });
+    const row = await seed({ attempts: 1, number: 100, prefix: 'FV', resolution: '18760' });
     provider.getStatus.mockResolvedValue({ verdict: 'accepted', cude: 'c9', qr: 'q9', preview: null, reason: null });
     await worker.tick(NOW);
     expect(provider.emit).not.toHaveBeenCalled();
@@ -149,7 +146,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
   });
 
   it('gives up after the attempt cap: failed, not retried forever', async () => {
-    const row = await seed({ attempts: 11, number: 100, prefix: 'POS', resolution: '18760' });
+    const row = await seed({ attempts: 11, number: 100, prefix: 'FV', resolution: '18760' });
     provider.getStatus.mockResolvedValue(null);
     provider.emit.mockRejectedValue(new EmissionTransientError('Provider HTTP 502', 502));
     await worker.tick(NOW);
@@ -157,7 +154,7 @@ describe('outbox worker (e2e, real MySQL)', () => {
   });
 
   it('a sent row that never gets a verdict ends as failed with a provider hint, without re-emitting', async () => {
-    const row = await seed({ status: 'sent', attempts: 11, number: 100, prefix: 'POS', resolution: '18760' });
+    const row = await seed({ status: 'sent', attempts: 11, number: 100, prefix: 'FV', resolution: '18760' });
     provider.getStatus.mockResolvedValue({ verdict: 'pending', cude: 'c', qr: null, preview: null, reason: null });
     await worker.tick(NOW);
     expect(provider.emit).not.toHaveBeenCalled();
@@ -217,12 +214,12 @@ describe('outbox worker (e2e, real MySQL)', () => {
     provider.emit.mockResolvedValue({ ...accepted, verdict: 'pending' });
     await worker.tick(NOW);
     const sent = provider.emit.mock.calls[0][0] as EmissionDocument;
-    expect(sent).toMatchObject({ type: 'invoice', prefix: 'FV', number: 41, resolution: '99' });
+    expect(sent).toMatchObject({ type: 'invoice', prefix: 'FV', number: 41, resolution: '18760' });
     expect((sent as unknown as Record<string, unknown>).softwareManufacturer).toBeUndefined();
-    expect(provider.nextNumber).toHaveBeenCalledWith('99', 'FV');
+    expect(provider.nextNumber).toHaveBeenCalledWith('18760', 'FV');
     provider.getStatus.mockResolvedValue({ verdict: 'accepted', cude: 'c', qr: null, preview: null, reason: null });
     await worker.tick(later(backoffMs(1) + 1000));
-    expect(provider.getStatus).toHaveBeenCalledWith('invoice', 'FV', 41, expect.objectContaining({ resolution: '99', cufe: 'cude-1' }));
+    expect(provider.getStatus).toHaveBeenCalledWith('invoice', 'FV', 41, expect.objectContaining({ resolution: '18760', cufe: 'cude-1' }));
     expect((await reload(row)).status).toBe('validated');
   });
 
@@ -250,17 +247,5 @@ describe('outbox worker (e2e, real MySQL)', () => {
     expect(JSON.parse(JSON.stringify(rows[0].data))).toMatchObject({ fiscalOutboxId: bad.id, status: 'rejected' });
     expect(rows[1]).toMatchObject({ companyId: CO_NO_PROFILE, title: 'Documento electrónico sin enviar' });
     expect([ok.id, failed.id]).not.toContain(bad.id);
-  });
-
-  it('facade: one row per order, ignores a repeat, records an unmappable sale as failed', async () => {
-    const orderId = '99999999-9999-4999-8999-999999999999';
-    expect(await ds.transaction((m) => facade.isEnabled(m, CO))).toBe(true);
-    expect(await ds.transaction((m) => facade.isEnabled(m, '33333333-3333-4333-8333-333333333333'))).toBe(false);
-    await ds.transaction((m) => facade.enqueuePos(m, { companyId: CO, orderId, draft }));
-    await ds.transaction((m) => facade.enqueuePos(m, { companyId: CO, orderId, draft }));
-    expect(await ds.manager.count(EmissionOutbox, { where: { order_id: orderId } })).toBe(1);
-    const other = '88888888-8888-4888-8888-888888888888';
-    await ds.transaction((m) => facade.enqueuePos(m, { companyId: CO, orderId: other, draft: null, unsupportedReason: 'nope' }));
-    expect(await ds.manager.findOneByOrFail(EmissionOutbox, { order_id: other })).toMatchObject({ status: 'failed', last_error: 'nope' });
   });
 });

@@ -27,18 +27,6 @@ export class ConfigureEmissionDto {
   @IsBoolean()
   enabled: boolean;
 
-  @ApiProperty({ required: false, description: 'Authorised POS numbering prefix' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(16)
-  pos_prefix?: string;
-
-  @ApiProperty({ required: false, description: 'Authorised POS numbering resolution' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  pos_resolution?: string;
-
   @ApiProperty({ required: false }) @IsOptional() @IsString() @MaxLength(16) invoice_prefix?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() @MaxLength(32) invoice_resolution?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() @MaxLength(16) credit_note_prefix?: string;

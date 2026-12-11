@@ -18,7 +18,6 @@ import { ReconciliationController } from './reconciliation/reconciliation.contro
 import { ReconciliationService } from './reconciliation/reconciliation.service';
 import { DocumentsController } from './documents/documents.controller';
 import { DocumentsService } from './documents/documents.service';
-import { FiscalEmissionService } from './outbox/fiscal-emission.service';
 import { OutboxWorker } from './outbox/outbox.worker';
 import { FiscalProfile } from './fiscal-profile/entities/fiscal-profile.entity';
 import { FiscalProfileController } from './fiscal-profile/fiscal-profile.controller';
@@ -35,7 +34,6 @@ import { ThirdPartiesService } from './third-parties/third-parties.service';
 @Module({
   imports: [NotificationsModule, TypeOrmModule.forFeature([ApiKey, IdempotencyKey, FiscalProfile, ThirdParty, PlemsiConfig, EmissionOutbox, LedgerSale])],
   controllers: [SalesLedgerController, SalesLedgerStaffController, ReconciliationController, DocumentsController, PlemsiConfigController, ApiKeysController, FiscalProfileController, ThirdPartiesController],
-  providers: [SalesLedgerService, ReconciliationService, DocumentsService, OutboxWorker, FiscalEmissionService, PlemsiConfigService, ApiKeysService, ApiKeyGuard, IdempotencyInterceptor, FiscalProfileService, ThirdPartiesService],
-  exports: [FiscalEmissionService],
+  providers: [SalesLedgerService, ReconciliationService, DocumentsService, OutboxWorker, PlemsiConfigService, ApiKeysService, ApiKeyGuard, IdempotencyInterceptor, FiscalProfileService, ThirdPartiesService],
 })
 export class FiscalModule {}

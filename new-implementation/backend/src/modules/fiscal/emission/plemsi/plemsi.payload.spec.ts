@@ -120,12 +120,6 @@ describe('document payloads', () => {
     expect(p.discrepancy).toEqual({ code: 2, description: 'Anulación solicitada por el emisor' });
     expect(p.finalTotalToPay).toBeUndefined();
   });
-  it('POS: software manufacturer, no customer fields', () => {
-    const p = JSON.parse(JSON.stringify(buildPayload({ ...base, type: 'pos', softwareManufacturer: { ownerName: 'O', softwareName: 'Plemsi', companyName: 'C' } }, now)));
-    expect(p.softwareManufacturer).toEqual({ ownerName: 'O', softwareName: 'Plemsi', companyName: 'C' });
-    expect(p.customer).toBeUndefined();
-    expect(p.invoiceTaxInclusiveTotal).toBe(2380);
-  });
 });
 
 describe('toInt', () => {
