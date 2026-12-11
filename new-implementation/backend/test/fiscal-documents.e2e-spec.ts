@@ -151,20 +151,20 @@ describe('documents API, reconciliation and sale status (e2e, real MySQL)', () =
   describe('reconciliation and receipt status', () => {
     const mk = (over: Partial<EmissionOutbox>) =>
       ds.manager.insert(EmissionOutbox, { company_id: A, status: 'pending', document_type: 'invoice', draft: null, next_attempt_at: new Date(), ...over }).then((r) => r.identifiers[0].id as string);
-    const orderOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     const recon = () => http().get('/fiscal/v1/admin/reconciliation');
     let failedId: string;
     let rejectedId: string;
+    let otherId: string;
 
     beforeAll(async () => {
       await ds.query('DELETE FROM fiscal_emission_outbox');
-      failedId = await mk({ order_id: orderOf(1), status: 'failed', last_error: 'Missing fiscal profile' });
-      rejectedId = await mk({ order_id: orderOf(2), status: 'rejected', last_error: 'FAU06' });
-      await mk({ order_id: orderOf(3), status: 'sent', created_at: new Date(Date.now() - 2 * 3600_000) }); // stuck: old
-      await mk({ order_id: orderOf(4), status: 'pending', attempts: 3 }); // stuck: retried
-      await mk({ order_id: orderOf(5), status: 'pending' }); // fresh: fine
-      await mk({ order_id: orderOf(6), status: 'validated', prefix: 'POS', number: 5, cufe: 'cu6', qr: 'qr6' });
-      await mk({ company_id: B, order_id: orderOf(7), status: 'failed' });
+      failedId = await mk({ status: 'failed', last_error: 'Missing fiscal profile' });
+      rejectedId = await mk({ status: 'rejected', last_error: 'FAU06' });
+      await mk({ status: 'sent', created_at: new Date(Date.now() - 2 * 3600_000) }); // stuck: old
+      await mk({ status: 'pending', attempts: 3 }); // stuck: retried
+      await mk({ status: 'pending' }); // fresh: fine
+      await mk({ status: 'validated', prefix: 'POS', number: 5, cufe: 'cu6', qr: 'qr6' });
+      otherId = await mk({ company_id: B, status: 'failed' });
     });
 
     it('lists failed, rejected and stuck documents of the company only', async () => {
@@ -189,12 +189,11 @@ describe('documents API, reconciliation and sale status (e2e, real MySQL)', () =
       await http().post(`/fiscal/v1/admin/reconciliation/${rejectedId}/requeue`).expect(409);
       await http().post(`/fiscal/v1/admin/reconciliation/${failedId}/requeue`).expect(204);
       expect(await ds.manager.findOneByOrFail(EmissionOutbox, { id: failedId })).toMatchObject({ status: 'pending', attempts: 0, last_error: null });
-      const other = (await ds.manager.findOneByOrFail(EmissionOutbox, { order_id: orderOf(7) })).id;
-      await http().post(`/fiscal/v1/admin/reconciliation/${other}/requeue`).expect(404);
+      await http().post(`/fiscal/v1/admin/reconciliation/${otherId}/requeue`).expect(404);
     });
 
     it('does not requeue a legacy POS document', async () => {
-      const legacy = await mk({ order_id: orderOf(8), status: 'failed', document_type: 'pos' as never });
+      const legacy = await mk({ status: 'failed', document_type: 'pos' as never });
       await http().post(`/fiscal/v1/admin/reconciliation/${legacy}/requeue`).expect(409);
       expect(await ds.manager.findOneByOrFail(EmissionOutbox, { id: legacy })).toMatchObject({ status: 'failed' });
     });

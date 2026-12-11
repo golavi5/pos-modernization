@@ -36,7 +36,6 @@ export class ReconciliationService {
       .getMany();
     return rows.map((r) => ({
       ...toView(r),
-      order_id: r.order_id,
       attempts: r.attempts,
       next_attempt_at: r.next_attempt_at,
       kind: r.status === 'pending' || r.status === 'sent' ? 'stuck' : r.status,

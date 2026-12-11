@@ -52,7 +52,6 @@ export class DocumentsService {
     const row = await this.outbox.save(
       this.outbox.create({
         company_id: issuerId,
-        order_id: null,
         document_type: dto.type,
         status: 'pending',
         draft: toDraft(dto),
