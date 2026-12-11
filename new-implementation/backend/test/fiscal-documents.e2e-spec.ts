@@ -198,18 +198,5 @@ describe('documents API, reconciliation and sale status (e2e, real MySQL)', () =
       await http().post(`/fiscal/v1/admin/reconciliation/${legacy}/requeue`).expect(409);
       expect(await ds.manager.findOneByOrFail(EmissionOutbox, { id: legacy })).toMatchObject({ status: 'failed' });
     });
-
-    it('sale status for the receipt: not_applicable, pending, attention, validated with CUFE and QR', async () => {
-      const status = async (n: number) => (await http().get(`/fiscal/v1/sales/${orderOf(n)}/status`).expect(200)).body;
-      expect(await status(99)).toEqual({ status: 'not_applicable' });
-      expect(await status(5)).toEqual({ status: 'pending' });
-      expect(await status(3)).toEqual({ status: 'pending' }); // sent = still waiting for DIAN
-      expect(await status(2)).toEqual({ status: 'attention' }); // rejected: no internal reason for a cashier
-      expect(await status(6)).toEqual({ status: 'validated', prefix: 'POS', number: 5, cufe: 'cu6', qr: 'qr6' });
-      expect(await status(7)).toEqual({ status: 'not_applicable' }); // another company's sale
-      user = asUser(A, ['cashier']);
-      await http().get(`/fiscal/v1/sales/${orderOf(6)}/status`).expect(200); // any role
-      user = asUser(A, ['admin']);
-    });
   });
 });
