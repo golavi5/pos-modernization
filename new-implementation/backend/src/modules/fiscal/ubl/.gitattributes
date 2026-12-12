@@ -1,0 +1,3 @@
+# Vendored DIAN files must stay byte-identical to the toolbox: no EOL or encoding normalisation.
+xsd/** -text
+fixtures/** -text
