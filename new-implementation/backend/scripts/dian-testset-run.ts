@@ -188,7 +188,7 @@ async function main(): Promise<number> {
           {
             type: 'credit_note', prefix: 'NC', number: Number(env.FILE_SEQUENCE), resolution: env.RESOLUTION, lines: [line], buyer: null, sendEmail: false,
             reference: readReference(invoiceXml), discrepancyCode: 2, // anexo 13.2.4: anulacion de factura electronica
-            discrepancyDescription: 'Anulacion de factura de prueba en habilitacion',
+            discrepancyDescription: 'Anulación de factura electrónica', // CBF04: DIAN's list wording for concept 2
           },
           ctx, extras, now,
         )
