@@ -2,10 +2,13 @@
  * SPEC-FISC-004 T-06, owner-run: send ONE invoice to the DIAN HABILITACION service through the real
  * stack (custody, SigningService, T-04 builder, XadesSigner, DianClient): SendTestSetAsync + polling,
  * or with `--sync` SendBillSync (one document, immediate answer, no TEST_SET_ID; for a completed set).
+ * `--credit-note <signed-invoice.xml>` (implies --sync) sends a nota credito cancelling that accepted
+ * invoice (its number, CUFE and date are read from the XML, e.g. the one a previous --out wrote);
+ * prefix NC, number = FILE_SEQUENCE, same single line as the test invoice.
  * Run it on the owner's laptop, from new-implementation/backend, against a throwaway MySQL:
  *
  *   docker run -d --name pos-dian-db -e MYSQL_ROOT_PASSWORD=locktest -e MYSQL_DATABASE=pos_lock_test -p 3319:3306 mysql:8.0
- *   npx ts-node --transpile-only scripts/dian-testset-run.ts <env-file> [--check] [--sync] [--out <dir>]
+ *   npx ts-node --transpile-only scripts/dian-testset-run.ts <env-file> [--check] [--sync] [--credit-note <xml>] [--out <dir>]
  *   docker rm -f pos-dian-db
  *
  * The database on 127.0.0.1:3319 is DROPPED on every run. <env-file> (see dian-testset.env.example)
@@ -34,9 +37,11 @@ import { DianCallContext, DianStatus } from '../src/modules/fiscal/dian/dian.typ
 import { buildZip } from '../src/modules/fiscal/dian/dian.zip';
 import { FiscalModule } from '../src/modules/fiscal/fiscal.module';
 import { splitNit } from '../src/modules/fiscal/fiscal-profile/nit';
+import { buildCreditNoteXml } from '../src/modules/fiscal/ubl/credit-note.builder';
 import { buildInvoiceXml } from '../src/modules/fiscal/ubl/invoice.builder';
 import { DianIssuerContext } from '../src/modules/fiscal/ubl/ubl.types';
 import { validateSigned } from '../src/modules/fiscal/ubl/xsd-validator.spec-util';
+import { parseXml } from '../src/modules/fiscal/xades/xades.c14n';
 import { XadesSigner } from '../src/modules/fiscal/xades/xades.signer';
 
 const REQUIRED = [
@@ -120,6 +125,17 @@ function countCertificates(p12: Buffer, passphrase: string): number {
   }
 }
 
+/** Number, CUFE and issue date of the invoice being cancelled: direct children of its root. */
+function readReference(path: string) {
+  const root = parseXml(readFileSync(path, 'utf8')).documentElement;
+  if (!root || root.localName !== 'Invoice') throw new Error('--credit-note needs a signed Invoice XML');
+  const read = (name: string) => {
+    for (let n = root.firstChild; n; n = n.nextSibling) if (n.nodeName === `cbc:${name}`) return n.textContent!.trim();
+    throw new Error(`the invoice XML has no cbc:${name}`);
+  };
+  return { number: read('ID'), cufe: read('UUID'), issueDate: read('IssueDate') };
+}
+
 const show = (s: DianStatus) =>
   `outcome=${s.outcome} StatusCode=${s.statusCode ?? '-'} IsValid=${s.isValid ?? '-'} description="${s.statusDescription ?? ''}" message="${s.statusMessage ?? ''}"` +
   s.errorMessages.map((m) => `\n    ${m}`).join('');
@@ -139,11 +155,14 @@ class Root {}
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const check = args.includes('--check');
-  const sync = args.includes('--sync');
+  const noteAt = args.indexOf('--credit-note');
+  const invoiceXml = noteAt < 0 ? undefined : args[noteAt + 1];
+  const sync = args.includes('--sync') || noteAt >= 0;
   const outAt = args.indexOf('--out');
   const out = outAt < 0 ? undefined : args[outAt + 1];
-  const [file] = args.filter((a, i) => !a.startsWith('--') && (outAt < 0 || i !== outAt + 1));
-  if (!file || (outAt >= 0 && !out)) throw new Error('usage: dian-testset-run.ts <env-file> [--check] [--sync] [--out <dir>]');
+  const valueAt = [outAt, noteAt].filter((i) => i >= 0).map((i) => i + 1);
+  const [file] = args.filter((a, i) => !a.startsWith('--') && !valueAt.includes(i));
+  if (!file || (outAt >= 0 && !out) || (noteAt >= 0 && !invoiceXml)) throw new Error('usage: dian-testset-run.ts <env-file> [--check] [--sync] [--credit-note <xml>] [--out <dir>]');
   const outDir = out ? outsideRepo(out, '--out') : undefined;
 
   const env = loadEnv(file, sync ? REQUIRED.filter((k) => k !== 'TEST_SET_ID') : REQUIRED);
@@ -163,21 +182,29 @@ async function main(): Promise<number> {
 
     const now = new Date();
     const line = { code: 'TEST-1', description: 'Producto de prueba', quantity: 1, unitPrice: 10000, ivaRate: 19, subtotal: 10000, ivaAmount: 1900, total: 11900 };
-    const built = buildInvoiceXml(
-      { type: 'invoice', prefix: env.PREFIX, number: Number(env.INVOICE_NUMBER), resolution: env.RESOLUTION, lines: [line], buyer: null, sendEmail: false },
-      ctx,
-      { buyer: null, payment: { form: 1, meansCode: '10' } },
-      now,
-    );
+    const extras = { buyer: null, payment: { form: 1 as const, meansCode: '10' } };
+    const built = invoiceXml
+      ? buildCreditNoteXml(
+          {
+            type: 'credit_note', prefix: 'NC', number: Number(env.FILE_SEQUENCE), resolution: env.RESOLUTION, lines: [line], buyer: null, sendEmail: false,
+            reference: readReference(invoiceXml), discrepancyCode: 2, // anexo 13.2.4: anulacion de factura electronica
+            discrepancyDescription: 'Anulacion de factura de prueba en habilitacion',
+          },
+          ctx, extras, now,
+        )
+      : buildInvoiceXml(
+          { type: 'invoice', prefix: env.PREFIX, number: Number(env.INVOICE_NUMBER), resolution: env.RESOLUTION, lines: [line], buyer: null, sendEmail: false },
+          ctx, extras, now,
+        );
     const signed = await app.get(XadesSigner).signUblDocument(built.xml, {
       companyId: company, documentRef: built.documentId, auth: { authorizationId: `testset:${randomUUID()}`, actor: ACTOR, kind: 'system' },
     });
-    const invalid = await validateSigned(signed.signedXml, 'Invoice');
+    const invalid = await validateSigned(signed.signedXml, invoiceXml ? 'CreditNote' : 'Invoice');
     if (invalid.length) throw new Error(`the signed invoice does not validate against the DIAN XSD:\n${invalid.join('\n')}`);
     const names = { nit: ctx.nit, year: Number(built.issueDate.slice(0, 4)), sequence: Number(env.FILE_SEQUENCE) };
-    const xmlName = xmlFileName('fv', names);
+    const xmlName = xmlFileName(invoiceXml ? 'nc' : 'fv', names);
     const zip = { fileName: zipFileName(names), content: await buildZip([{ fileName: xmlName, content: signed.signedXml }], now) };
-    log(`built, signed and XSD-valid: ${built.documentId}, CUFE ${mask(built.uuid)}, ${xmlName} in ${zip.fileName} (${zip.content.length} bytes)`);
+    log(`built, signed and XSD-valid: ${built.documentId}, ${built.uuidAlgorithm.slice(0, 4)} ${mask(built.uuid)}, ${xmlName} in ${zip.fileName} (${zip.content.length} bytes)`);
 
     const save = (name: string, data: string) => {
       if (!outDir) return;
