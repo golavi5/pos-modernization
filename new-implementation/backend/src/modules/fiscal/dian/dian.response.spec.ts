@@ -87,6 +87,11 @@ describe('DIAN response parsing', () => {
     ['66', '', 'not_found'],
     ['90', '', 'not_found'],
     ['2', 'Set de prueba no se encuentra Aceptado', 'unknown'],
+    [
+      '2',
+      'Set de prueba con identificador X no se encuentra registrado para realizar proceso de habilitación.',
+      'rejected',
+    ],
     ['2', '', 'unknown'],
     ['0', '', 'unknown'],
     [null, '', 'unknown'],

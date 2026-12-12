@@ -1,10 +1,11 @@
 /**
- * SPEC-FISC-004 T-06, owner-run: send ONE test-set invoice to the DIAN HABILITACION service through
- * the real stack (custody, SigningService, T-04 builder, XadesSigner, DianClient) and poll its status.
+ * SPEC-FISC-004 T-06, owner-run: send ONE invoice to the DIAN HABILITACION service through the real
+ * stack (custody, SigningService, T-04 builder, XadesSigner, DianClient): SendTestSetAsync + polling,
+ * or with `--sync` SendBillSync (one document, immediate answer, no TEST_SET_ID; for a completed set).
  * Run it on the owner's laptop, from new-implementation/backend, against a throwaway MySQL:
  *
  *   docker run -d --name pos-dian-db -e MYSQL_ROOT_PASSWORD=locktest -e MYSQL_DATABASE=pos_lock_test -p 3319:3306 mysql:8.0
- *   npx ts-node --transpile-only scripts/dian-testset-run.ts <env-file> [--check] [--out <dir>]
+ *   npx ts-node --transpile-only scripts/dian-testset-run.ts <env-file> [--check] [--sync] [--out <dir>]
  *   docker rm -f pos-dian-db
  *
  * The database on 127.0.0.1:3319 is DROPPED on every run. <env-file> (see dian-testset.env.example)
@@ -69,7 +70,7 @@ function outsideRepo(path: string, what: string): string {
   return real;
 }
 
-function loadEnv(path: string): Env {
+function loadEnv(path: string, required: readonly (typeof REQUIRED)[number][]): Env {
   const file = outsideRepo(path, 'the env file');
   if ((statSync(file).mode & 0o077) !== 0) throw new Error('the env file must be chmod 600 (it holds secrets)');
   const out: Record<string, string> = {};
@@ -77,7 +78,7 @@ function loadEnv(path: string): Env {
     const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (m) out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
   }
-  const missing = REQUIRED.filter((k) => !out[k]);
+  const missing = required.filter((k) => !out[k]);
   if (missing.length) throw new Error(`missing in env file: ${missing.join(', ')}`);
   return out as Env;
 }
@@ -138,13 +139,14 @@ class Root {}
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const check = args.includes('--check');
+  const sync = args.includes('--sync');
   const outAt = args.indexOf('--out');
   const out = outAt < 0 ? undefined : args[outAt + 1];
   const [file] = args.filter((a, i) => !a.startsWith('--') && (outAt < 0 || i !== outAt + 1));
-  if (!file || (outAt >= 0 && !out)) throw new Error('usage: dian-testset-run.ts <env-file> [--check] [--out <dir>]');
+  if (!file || (outAt >= 0 && !out)) throw new Error('usage: dian-testset-run.ts <env-file> [--check] [--sync] [--out <dir>]');
   const outDir = out ? outsideRepo(out, '--out') : undefined;
 
-  const env = loadEnv(file);
+  const env = loadEnv(file, sync ? REQUIRED.filter((k) => k !== 'TEST_SET_ID') : REQUIRED);
   if (env.DIAN_ENVIRONMENT !== 'habilitacion') throw new Error('this script only runs in habilitacion: set DIAN_ENVIRONMENT=habilitacion');
   const ctx = issuer(env);
   const p12 = readFileSync(outsideRepo(env.P12_PATH, 'the .p12'));
@@ -193,6 +195,14 @@ async function main(): Promise<number> {
 
     const dian = app.get(DianClient);
     const call: DianCallContext = { companyId: company, environment: 'habilitacion', actor: ACTOR, documentRef: built.documentId };
+    if (sync) {
+      log(`SendBillSync -> ${url}`);
+      const status = await dian.sendBillSync(call, zip);
+      log(`  ${show(status)}`);
+      save('dian-response.json', JSON.stringify({ status }, null, 2));
+      log(`${await logRows()}\nSUMMARY: ${built.documentId} is ${status.outcome === 'accepted' ? 'reported ACCEPTED' : 'NOT confirmed as accepted'}.`);
+      return status.outcome === 'accepted' ? 0 : 2;
+    }
     log(`SendTestSetAsync -> ${url}`);
     const upload = await dian.sendTestSet(call, env.TEST_SET_ID, zip);
     log(`upload: outcome=${upload.outcome} ZipKey=${mask(upload.zipKey)}${upload.messages.map((m) => `\n    ${m.message}`).join('')}`);
