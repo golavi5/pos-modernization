@@ -7,7 +7,6 @@ describe('DIAN file names', () => {
   it('reproduces the anexo examples', () => {
     expect(xmlFileName('nc', f(1))).toBe('nc08001972680001900000001.xml');
     expect(xmlFileName('nd', f(3))).toBe('nd08001972680001900000003.xml');
-    expect(zipFileName(f(8))).toBe('z08001972680001900000008.zip');
     // The anexo writes this as its "eleventh" invoice; in hexadecimal 0x11 is the 17th (VERIFY, dian.naming.ts).
     expect(xmlFileName('fv', f(0x11))).toBe('fv08001972680001900000011.xml');
     expect(zipFileName(f(0x11))).toBe('z08001972680001900000011.zip');

@@ -92,7 +92,9 @@ export function resultElement(
  * What a status means. Do NOT read `IsValid` alone: in the 2026-11 spike it stayed false while the
  * test set was accepted.
  *  - accepted: StatusCode 00 "Procesado Correctamente" (anexo 7.12.3), or StatusCode 2 with the text
- *    "se encuentra Aceptado" (test set; observed in the spike, not in the anexo).
+ *    "se encuentra Aceptado" (observed in the spike, not in the anexo). That text is about the TEST
+ *    SET. VERIFY: whether a set already accepted answers it without validating the new document; the
+ *    per-document result is read in the DIAN portal.
  *  - rejected: StatusCode 99, errors in mandatory fields (7.10.3, 7.12.3).
  *  - not_found: 66 (NSU) or 90 (TrackId) (same tables).
  *  - pending: the text "en proceso de validacion" (spike; its StatusCode was not recorded).

@@ -3,11 +3,11 @@ import { DianServiceEnvironment } from './dian.types';
 /** DIAN and protocol literals of the web-service client. Each cites where it comes from. */
 
 /**
- * VERIFY before any real send: anexo v1.9 and the toolbox do NOT print these URLs. Anexo 15.5 says
- * the WS URL is shown in the participant catalogue of each environment. What the anexo does show:
- * the service name `WcfDianCustomerServices.svc` (15.8 screenshots, on an old sandbox host) and the
- * domains `vpfe.dian.gov.co` / `catalogo-vpfe-hab.dian.gov.co` (QR URLs, 11.7). The two URLs below
- * are composed from that, not copied from a DIAN text.
+ * VERIFY before any real send: NEITHER HOST HAS A SOURCE in anexo v1.9 or the toolbox. The only
+ * sourced part is the service name `WcfDianCustomerServices.svc` (15.8 screenshots, there on an old
+ * sandbox host). The anexo prints `catalogo-vpfe(-hab).dian.gov.co` for QR URLs (11.7), which is a
+ * different site; these two hosts are not in it. Anexo 15.5 says the WS URL is shown in the
+ * participant catalogue of each environment: compare it there. `wsa:To` is signed with this value.
  */
 export const DIAN_ENDPOINTS: Readonly<Record<DianServiceEnvironment, string>> =
   {

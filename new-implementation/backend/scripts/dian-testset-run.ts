@@ -202,15 +202,19 @@ async function main(): Promise<number> {
       answer();
       return 2;
     }
-    for (let attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
-      await new Promise((r) => setTimeout(r, POLL_WAIT_MS));
-      statuses = await dian.getStatusZip(call, upload.zipKey);
-      log(`GetStatusZip ${attempt}/${POLL_ATTEMPTS}:\n  ${statuses.map(show).join('\n  ')}`);
-      if (statuses.every((s) => s.outcome !== 'pending' && s.outcome !== 'unknown')) break;
+    try {
+      for (let attempt = 1; attempt <= POLL_ATTEMPTS; attempt++) {
+        await new Promise((r) => setTimeout(r, POLL_WAIT_MS));
+        statuses = await dian.getStatusZip(call, upload.zipKey);
+        log(`GetStatusZip ${attempt}/${POLL_ATTEMPTS}:\n  ${statuses.map(show).join('\n  ')}`);
+        if (statuses.every((s) => s.outcome !== 'pending' && s.outcome !== 'unknown')) break;
+      }
+    } finally {
+      answer(); // keeps the full ZipKey even when a poll fails
     }
-    answer();
     const accepted = statuses.every((s) => s.outcome === 'accepted');
-    log(`${await logRows()}\nSUMMARY: ${accepted ? 'ACCEPTED' : 'NOT confirmed as accepted'} (${built.documentId}); confirm in the DIAN portal.`);
+    log(`${await logRows()}\nSUMMARY: the ZIP / test set is ${accepted ? 'reported ACCEPTED' : 'NOT confirmed as accepted'}.`);
+    log(`This does not prove ${built.documentId} itself was accepted: read its result in the DIAN portal.`);
     return accepted ? 0 : 2;
   } finally {
     await app.close();

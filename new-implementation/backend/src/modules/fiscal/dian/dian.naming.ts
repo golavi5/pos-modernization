@@ -5,7 +5,8 @@
  * is persisted here (T-07/T-10).
  *
  * VERIFY: 6.5.7 says the counter is hexadecimal, but its own example writes the eleventh invoice
- * as 00000011 (decimal). The stated rule (hexadecimal) is followed. Both agree up to 9.
+ * as 00000011 (decimal). The stated rule (hexadecimal) is followed. Both agree up to 9. The examples
+ * also capitalise some prefixes (`Fv`, `Z`); the lower case of the format rows is written here.
  */
 
 const SOFTWARE_PROPIO = '000';
