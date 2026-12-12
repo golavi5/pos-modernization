@@ -6,6 +6,9 @@ import { ApiKeysService } from './access/api-keys.service';
 import { ApiKey } from './access/entities/api-key.entity';
 import { IdempotencyKey } from './common/idempotency-key.entity';
 import { IdempotencyInterceptor } from './common/idempotency.interceptor';
+import { CertificateController } from './custody/certificate.controller';
+import { CertificateCustody } from './custody/certificate-custody.service';
+import { FiscalCertificate } from './custody/fiscal-certificate.entity';
 import { PlemsiConfig } from './emission/plemsi/plemsi-config.entity';
 import { PlemsiConfigController } from './emission/plemsi/plemsi-config.controller';
 import { PlemsiConfigService } from './emission/plemsi/plemsi-config.service';
@@ -32,8 +35,8 @@ import { ThirdPartiesService } from './third-parties/third-parties.service';
  * Public API: `/fiscal/v1`.
  */
 @Module({
-  imports: [NotificationsModule, TypeOrmModule.forFeature([ApiKey, IdempotencyKey, FiscalProfile, ThirdParty, PlemsiConfig, EmissionOutbox, LedgerSale])],
-  controllers: [SalesLedgerController, SalesLedgerStaffController, ReconciliationController, DocumentsController, PlemsiConfigController, ApiKeysController, FiscalProfileController, ThirdPartiesController],
-  providers: [SalesLedgerService, ReconciliationService, DocumentsService, OutboxWorker, PlemsiConfigService, ApiKeysService, ApiKeyGuard, IdempotencyInterceptor, FiscalProfileService, ThirdPartiesService],
+  imports: [NotificationsModule, TypeOrmModule.forFeature([ApiKey, IdempotencyKey, FiscalProfile, ThirdParty, PlemsiConfig, FiscalCertificate, EmissionOutbox, LedgerSale])],
+  controllers: [SalesLedgerController, SalesLedgerStaffController, ReconciliationController, DocumentsController, PlemsiConfigController, CertificateController, ApiKeysController, FiscalProfileController, ThirdPartiesController],
+  providers: [SalesLedgerService, ReconciliationService, DocumentsService, OutboxWorker, PlemsiConfigService, CertificateCustody, ApiKeysService, ApiKeyGuard, IdempotencyInterceptor, FiscalProfileService, ThirdPartiesService],
 })
 export class FiscalModule {}
