@@ -95,7 +95,8 @@ export function resultElement(
  *    "se encuentra Aceptado" (observed in the spike, not in the anexo). That text is about the TEST
  *    SET. VERIFY: whether a set already accepted answers it without validating the new document; the
  *    per-document result is read in the DIAN portal.
- *  - rejected: StatusCode 99, errors in mandatory fields (7.10.3, 7.12.3).
+ *  - rejected: StatusCode 99, errors in mandatory fields (7.10.3, 7.12.3), or StatusCode 2 with
+ *    "no se encuentra registrado" (seen 2026-12 for an already completed test set; terminal).
  *  - not_found: 66 (NSU) or 90 (TrackId) (same tables).
  *  - pending: the text "en proceso de validacion" (spike; its StatusCode was not recorded).
  *  - unknown: anything else. VERIFY the codes of a rejected test set when one is seen.
@@ -108,6 +109,8 @@ export function outcomeOf(
   if (statusCode === '2' && /(?<!no )se encuentra aceptado/i.test(texts))
     return 'accepted';
   if (statusCode === '99') return 'rejected';
+  if (statusCode === '2' && /no se encuentra registrado/i.test(texts))
+    return 'rejected';
   if (statusCode === '66' || statusCode === '90') return 'not_found';
   if (/en proceso de validaci[oó]n/i.test(texts)) return 'pending';
   return 'unknown';
