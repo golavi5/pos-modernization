@@ -1,6 +1,6 @@
 # M5 — Emisión directa ante la DIAN (software propio por emisor)
 
-**Status**: DRAFT — 2026-12-11. DECISIÓN 2026-12-11 (propietario): el documento equivalente POS sale del alcance; solo se emite factura electrónica de venta (y sus notas). T-01 (segundo spike POS) cancelado; el siguiente paso es T-02. Antes: DRAFT 2026-11-18. Desglosado de SPEC-FISC-001 (Fase 4, adelantada a la Fase 3 por decisión del propietario). Nada construido. Depende de SPEC-FISC-003.
+**Status**: APPROVED — 2026-12-12 (PR #125). T-02 (custodia del certificado) construida y probada contra MySQL real; solo el rol `superadmin` puede guardar un certificado, así que por ahora únicamente el del propietario. Sigue **bloqueado** guardar la clave de un cliente hasta que la ECD (SOENAC) confirme que un tercero puede custodiarla y usarla. T-01 cancelada (decisión del propietario, 2026-12-11: el documento equivalente POS sale del alcance; solo factura electrónica). Abiertos: T-03..T-10; nada firma ni habla con la DIAN todavía. Sin verificar en staging. Desglosado de SPEC-FISC-001 (Fase 4). Depende de SPEC-FISC-003.
 
 Origen: [diseño](../superpowers/specs/2026-06-10-fiscal-platform-design.md) §4.1, ADR-007, [spike](../superpowers/specs/2026-11-09-fisc-001-signing-spike-plan.md#result), [certificado único](../superpowers/specs/2026-11-18-fisc-001-shared-certificate-research.md).
 
