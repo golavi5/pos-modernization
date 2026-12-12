@@ -66,6 +66,22 @@ describe('SigningService', () => {
     }]);
   });
 
+  it('signPrepared: hands the public chain to prepare, signs what it returns and logs that hash once', async () => {
+    const r = await svc.signPrepared(COMPANY, AUTH, (chain) => Buffer.concat([DATA, chain[0]]));
+    const data = Buffer.concat([DATA, r.certificateChain[0]]);
+    expect(verify('sha256', data, new X509Certificate(r.certificateChain[0]).publicKey, r.signature)).toBe(true);
+    expect(logRows.map((x) => x.payload_sha256)).toEqual([createHash('sha256').update(data).digest('hex')]);
+  });
+
+  it('signPrepared: no row and no signature when prepare or the log insert fails; no unseal without authorization', async () => {
+    await expect(svc.signPrepared(COMPANY, AUTH, () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    failInsert = true;
+    await expect(svc.signPrepared(COMPANY, AUTH, () => DATA)).rejects.toThrow('db down');
+    expect(logRows).toHaveLength(0);
+    unseal.mockClear();
+    await refused(svc.signPrepared(COMPANY, { ...AUTH, actor: '' }, () => DATA), BadRequestException);
+  });
+
   it('returns public material only: no private key, passphrase or p12 in any returned value', async () => {
     const r = await svc.sign(COMPANY, DATA, AUTH);
     const all = Buffer.concat([r.signature, ...r.certificateChain, Buffer.from(JSON.stringify(r))]);
