@@ -11,6 +11,7 @@ import { CertificateCustody } from './custody/certificate-custody.service';
 import { FiscalCertificate } from './custody/fiscal-certificate.entity';
 import { FiscalSigningLog } from './custody/signing-log.entity';
 import { SigningService } from './custody/signing.service';
+import { XadesSigner } from './xades/xades.signer';
 import { PlemsiConfig } from './emission/plemsi/plemsi-config.entity';
 import { PlemsiConfigController } from './emission/plemsi/plemsi-config.controller';
 import { PlemsiConfigService } from './emission/plemsi/plemsi-config.service';
@@ -39,7 +40,8 @@ import { ThirdPartiesService } from './third-parties/third-parties.service';
 @Module({
   imports: [NotificationsModule, TypeOrmModule.forFeature([ApiKey, IdempotencyKey, FiscalProfile, ThirdParty, PlemsiConfig, FiscalCertificate, FiscalSigningLog, EmissionOutbox, LedgerSale])],
   controllers: [SalesLedgerController, SalesLedgerStaffController, ReconciliationController, DocumentsController, PlemsiConfigController, CertificateController, ApiKeysController, FiscalProfileController, ThirdPartiesController],
-  providers: [SalesLedgerService, ReconciliationService, DocumentsService, OutboxWorker, PlemsiConfigService, CertificateCustody, SigningService, ApiKeysService, ApiKeyGuard, IdempotencyInterceptor, FiscalProfileService, ThirdPartiesService],
+  providers: [SalesLedgerService, ReconciliationService, DocumentsService, OutboxWorker, PlemsiConfigService, CertificateCustody, SigningService,
+    XadesSigner, ApiKeysService, ApiKeyGuard, IdempotencyInterceptor, FiscalProfileService, ThirdPartiesService],
   exports: [SigningService],
 })
 export class FiscalModule {}

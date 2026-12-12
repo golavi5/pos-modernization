@@ -58,6 +58,13 @@ export const dianExampleSignature = (): string => {
 };
 
 /**
+ * Validates a SIGNED document (XadesSigner output) as it is: the real ds:Signature sits in the slot.
+ */
+export async function validateSigned(xml: string, kind: Exclude<UblSchema, 'DebitNote'>): Promise<string[]> {
+  return [...(await validateAgainstDianXsd(xml, kind)), ...(await validateDianExtensions(xml))];
+}
+
+/**
  * Validates an UNSIGNED builder output: the (invalid-by-design) empty signature slot is filled with
  * DIAN's example signature first, then the whole document and the DIAN extension block are checked.
  */
