@@ -24,6 +24,8 @@ import { PeriodType } from '../src/modules/reports/dto/report-query.dto';
 import { ProductReportService } from '../src/modules/reports/services/product-report.service';
 import { CustomerReportService } from '../src/modules/reports/services/customer-report.service';
 import { Customer } from '../src/modules/customers/customer.entity';
+import { EmissionOutbox } from '../src/modules/fiscal/outbox/outbox.entity';
+import { PlemsiConfig } from '../src/modules/fiscal/emission/plemsi/plemsi-config.entity';
 import { PaymentsService } from '../src/modules/sales/services/payments.service';
 import { StockService } from '../src/modules/inventory/services/stock.service';
 import { SalesService } from '../src/modules/sales/services/sales.service';
@@ -709,5 +711,71 @@ describe('PaymentsService.recordPayment — pessimistic lock (real MySQL)', () =
     expect(await sold(PeriodType.YEARLY)).toBe(4);
     expect(await bought(PeriodType.DAILY)).toBe(1);
     expect(await bought(PeriodType.YEARLY)).toBe(2);
+  });
+
+  // SPEC-BACK-009 / SPEC-BACK-010: IVA per product with the company rate as fallback, and
+  // prices with or without IVA included, on real MySQL, with the setting changed mid-life.
+  it('sales use each product tax rate and the company mode, record it per line, and record it per line', async () => {
+    const co = await ds.manager.save(Company, ds.manager.create(Company, { name: 'Tax Co' }));
+    const u = await ds.manager.save(User, ds.manager.create(User, { email: `tax-${Date.now()}@t.test`, password_hash: 'x', name: 'T', company_id: co.id }));
+    const settings = new SettingsService(ds.getRepository(Settings));
+    await settings.getSettings(co.id);
+    await ds.manager.update(Settings, { companyId: co.id }, { taxRate: 8 });
+    const tag = `TAX${Date.now()}`;
+    const mk = (suffix: string, tax_rate: number | null) =>
+      ds.manager.save(Product, ds.manager.create(Product, {
+        company_id: co.id, name: `P-${suffix}`, sku: `${tag}-${suffix}`, price: 1000, stock_quantity: 50, tax_rate, created_by: u.id,
+      }));
+    const [inherit, five, exempt] = [await mk('N', null), await mk('5', 5), await mk('0', 0)];
+    const products = new ProductsService(ds.getRepository(Product), settings, ds, new InventoryLocationsService());
+    const taxSales = new SalesService(
+      ds.getRepository(Order), ds.getRepository(OrderItem), new OrderCalculationService(), products, ds, new InventoryLocationsService(),
+    );
+    const cashier = { id: u.id, company_id: co.id } as User;
+
+    const listed = async () => (await products.findAll(cashier, { offset: 0, limit: 10, sort: 'created_at', order: 'DESC' } as never)).data;
+    const sell = async (included: boolean) => {
+      await ds.manager.update(Settings, { companyId: co.id }, { taxIncludedInPrice: included });
+      const order = await taxSales.createOrder(
+        { items: [
+          { product_id: inherit.id, quantity: 1, unit_price: 1000 },
+          { product_id: five.id, quantity: 1, unit_price: 1000 },
+          { product_id: exempt.id, quantity: 2, unit_price: 500 },
+        ] } as never,
+        cashier,
+      );
+      const items = await ds.manager.find(OrderItem, { where: { order_id: order.id }, order: { tax_rate: 'DESC' } });
+      const saved = await ds.manager.findOneByOrFail(Order, { id: order.id });
+      await service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: saved.total_amount }, cashier);
+      return { items, saved };
+    };
+
+    // Per-product rates resolved against the company's, whatever the mode.
+    expect(Object.fromEntries((await listed()).map((p) => [p.sku.slice(-1), [p.tax_rate, p.effective_tax_rate]]))).toEqual({ N: [null, 8], '5': [5, 5], '0': [0, 0] });
+
+    // Excluded: IVA on top.
+    const excl = await sell(false);
+    expect((await listed()).every((p) => p.price_includes_tax === false)).toBe(true);
+    expect(excl.items.map((i) => [i.tax_rate, i.tax_amount, i.total])).toEqual([[8, 80, 1080], [5, 50, 1050], [0, 0, 1000]]);
+    expect([excl.saved.subtotal, excl.saved.tax_amount, excl.saved.total_amount]).toEqual([3000, 130, 3130]);
+
+    // Included (the owner flips the setting): the same prices now contain the IVA.
+    const incl = await sell(true);
+    expect((await listed()).every((p) => p.price_includes_tax === true)).toBe(true);
+    expect(incl.items.map((i) => [i.tax_rate, i.subtotal, i.tax_amount, i.total])).toEqual([[8, 926, 74, 1000], [5, 952, 48, 1000], [0, 1000, 0, 1000]]);
+    expect([incl.saved.subtotal, incl.saved.tax_amount, incl.saved.total_amount]).toEqual([2878, 122, 3000]);
+  });
+
+  // Owner decision 2026-12-11: closing a sale queues nothing in the fiscal outbox (invoices come only through /fiscal/v1).
+  it('closing a sale queues nothing in the fiscal outbox, even with emission enabled', async () => {
+    await ds.manager.insert(PlemsiConfig, { company_id: company.id, environment: 'sandbox', wrapped_data_key: 'x', token_encrypted: 'x', emission_enabled: true });
+    try {
+      const order = await seedOrder(9000);
+      await service.recordPayment(order.id, { payment_method: PaymentMethod.CASH, amount: TOTAL }, user);
+      expect((await ds.manager.findOneByOrFail(Order, { id: order.id })).status).toBe(OrderStatus.COMPLETED);
+      expect(await ds.manager.count(EmissionOutbox, { where: { company_id: company.id } })).toBe(0);
+    } finally {
+      await ds.manager.delete(PlemsiConfig, { company_id: company.id });
+    }
   });
 });

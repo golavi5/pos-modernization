@@ -10,7 +10,12 @@ export interface Product {
   cost?: number;
   stock_quantity: number;
   reorder_level?: number;
-  tax_rate?: number;
+  /** `null`/ausente = usa la tasa de la empresa. */
+  tax_rate?: number | null;
+  /** Tasa resuelta por el backend (la del producto o, si no tiene, la de la empresa). */
+  effective_tax_rate?: number;
+  /** El precio ya incluye el IVA (ajuste de la empresa; lo resuelve el backend). */
+  price_includes_tax?: boolean;
   is_active: boolean;
   image_url?: string;
   /** Tri-estado por producto; `null` hereda del ajuste global de la empresa. */
@@ -38,7 +43,7 @@ export interface CreateProductDto {
   cost?: number;
   stock_quantity: number;
   reorder_level?: number;
-  tax_rate?: number;
+  tax_rate?: number | null;
   image_url?: string;
   allow_sale_without_stock?: boolean | null;
 }
@@ -52,7 +57,7 @@ export interface UpdateProductDto {
   price?: number;
   cost?: number;
   reorder_level?: number;
-  tax_rate?: number;
+  tax_rate?: number | null;
   is_active?: boolean;
   image_url?: string;
   allow_sale_without_stock?: boolean | null;

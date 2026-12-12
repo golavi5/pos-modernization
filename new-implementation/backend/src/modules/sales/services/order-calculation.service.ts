@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { CreateOrderItemDto } from '../dto/create-order.dto';
+import { computeLine } from '../tax-math';
 
 interface CalculatedOrderItem {
   product_id: string;
   quantity: number;
   unit_price: number;
+  /** Tasa de IVA (%) aplicada a la línea. */
+  tax_rate: number;
   subtotal: number;
   tax_amount: number;
   total: number;
@@ -12,18 +15,26 @@ interface CalculatedOrderItem {
 
 @Injectable()
 export class OrderCalculationService {
-  calculateOrderItemTotals(items: CreateOrderItemDto[]): CalculatedOrderItem[] {
+  /**
+   * `taxRateFor` entrega la tasa (%) ya resuelta de cada producto (SPEC-BACK-009); aquí no hay
+   * tasa por defecto. `taxIncluded`: el precio ya incluye el IVA (SPEC-BACK-010).
+   */
+  calculateOrderItemTotals(
+    items: CreateOrderItemDto[],
+    taxRateFor: (productId: string) => number,
+    taxIncluded: boolean,
+  ): CalculatedOrderItem[] {
     return items.map((item) => {
-      const subtotal = item.quantity * item.unit_price;
-      const taxAmount = subtotal * 0.19; // Assuming 19% tax rate
-      const total = subtotal + taxAmount;
+      const taxRate = taxRateFor(item.product_id);
+      const { subtotal, tax, total } = computeLine({ quantity: item.quantity, unitPrice: item.unit_price, taxRate, included: taxIncluded });
 
       return {
         product_id: item.product_id,
         quantity: item.quantity,
         unit_price: item.unit_price,
+        tax_rate: taxRate,
         subtotal,
-        tax_amount: taxAmount,
+        tax_amount: tax,
         total,
       };
     });
