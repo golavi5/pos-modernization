@@ -43,7 +43,7 @@ export function signedPropertiesXml(ids: SignatureIds, chain: ChainCertificate[]
   const policy = el(
     'xades:SignaturePolicyId',
     undefined,
-    // 10.10 also names a Description; DIAN's example omits it and it is optional in XAdES. VERIFY.
+    // 10.10 also names a Description; DIAN's examples omit it or leave it empty, and it is optional in XAdES. VERIFY.
     el('xades:SigPolicyId', undefined, txt('xades:Identifier', POLICY_IDENTIFIER)),
     el('xades:SigPolicyHash', undefined, digestMethod(), digestValue(POLICY_DIGEST_SHA256_B64)),
   );

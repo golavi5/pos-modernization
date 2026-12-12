@@ -20,8 +20,9 @@ const der = (c: forge.pki.Certificate): Buffer => Buffer.from(forge.asn1.toDer(f
 /**
  * ADR-007 controls 2-4 (SPEC-FISC-004 T-03). The ONLY caller of `CertificateCustody.unseal`. The p12,
  * passphrase and private key live inside one `sign` call: never logged, returned, serialized or cached.
- * Order: validate authorization -> check certificate validity (metadata only) -> write the log row ->
- * unseal -> sign -> self-check. A row therefore also records an attempt whose signing then failed.
+ * `sign` order: validate authorization -> check certificate validity (metadata only) -> write the log row
+ * -> unseal -> sign -> self-check, so a row also records an attempt whose signing then failed.
+ * `signPrepared` (T-05) unseals before writing the row; see its comment. Both write the row before the key is used.
  * Follow-up (needs separate DB users, not available with one app user): INSERT/SELECT-only grants on the log.
  */
 @Injectable()

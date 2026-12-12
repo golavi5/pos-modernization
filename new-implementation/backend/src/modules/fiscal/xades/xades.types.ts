@@ -12,7 +12,7 @@ export const ALG = {
   c14n: 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315',
   /** 10.6 / DC04 (recommended). */
   rsaSha256: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
-  /** 10.9 / DC08: DigestMethod of every reference and of CertDigest in DIAN's example. */
+  /** DC08/DC28: DigestMethod of the references and CertDigest, as DIAN's CreditNote example (its invoice example uses sha384). */
   sha256: 'http://www.w3.org/2001/04/xmlenc#sha256',
   /** 10.9 / DC07: the only declared transform (document reference). */
   enveloped: 'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
@@ -21,14 +21,14 @@ export const ALG = {
 } as const;
 
 /**
- * 10.10 gives the v2 identifier. DIAN's example XMLs use .../v1/... (7 of 20) or .../v2/... (13) in the
- * same field; the 2026-11 spike sent v2 and DIAN habilitacion accepted it, so v2 follows the anexo.
+ * 10.10 gives the v2 identifier. DIAN's toolbox examples write either /v1/ (21 files) or /v2/ (13) in this
+ * field; the 2026-11 spike sent v2 and DIAN habilitacion accepted it, so v2 follows the anexo.
  */
 export const POLICY_IDENTIFIER = 'https://facturaelectronica.dian.gov.co/politicadefirma/v2/politicadefirmav2.pdf';
 /**
  * SHA-256 (base64) of the policy PDF, copied from DIAN's own signed example CreditNote.xml (SigPolicyHash)
  * and confirmed against the PDF by the spike (docs/superpowers/specs/2026-11-09-fisc-001-signing-spike-plan.md).
- * VERIFY: the example's v2-URL files carry a different, sha384 value, and 10.10 lists only sha256/sha512.
+ * VERIFY: some v2-URL examples carry a different, sha384 value (10.10 lists only sha256/sha512).
  */
 export const POLICY_DIGEST_SHA256_B64 = 'dMoMvtcG5aIzgYo0tIsSQeVJBDnUnfSOfBpxXrmor0Y=';
 /** 10.12: 'supplier' when the Obligado a Facturar signs, 'third party' for a Proveedor Tecnologico. VERIFY: spike and DIAN's examples use 'supplier'. */
