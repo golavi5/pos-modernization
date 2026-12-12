@@ -25,6 +25,8 @@ describe('buildCreditNoteXml', () => {
     expect([text(x, ref + 'cbc:ID'), text(x, ref + 'cbc:UUID'), text(x, ref + 'cbc:IssueDate')]).toEqual(['SETP990000015', d.CUFE_OF_ORIGINAL, '2026-12-01']);
     expect(qAll(x, ref + 'cbc:UUID')[0].attrs.schemeName).toBe('CUFE-SHA384');
     expect(text(x, 'cac:DiscrepancyResponse/cbc:ResponseCode')).toBe('1');
+    expect(text(x, 'cac:DiscrepancyResponse/cbc:ReferenceID')).toBe('SETP990000015'); // CBF02
+    expect(qAll(x, 'cac:PaymentMeans')).toHaveLength(1); // CAN01, rejected by DIAN when missing
     expect(qAll(x, 'cac:CreditNoteLine')).toHaveLength(2);
   });
 

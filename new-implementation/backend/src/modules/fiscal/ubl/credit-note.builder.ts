@@ -1,5 +1,5 @@
 import { CreditNoteDocument } from '../emission/emission.types';
-import { documentId, assertDate, colombiaStamp, identify } from './ubl.common';
+import { documentId, assertDate, colombiaStamp, identify, paymentMeans } from './ubl.common';
 import {
   CREDIT_NOTE_CONCEPTS, CURRENCY, CUSTOMIZATION_CREDIT_NOTE, NS, PROFILE_CREDIT_NOTE, SCHEME_CUDE, SCHEME_CUFE,
   TYPE_CREDIT_NOTE, UBL_VERSION,
@@ -57,7 +57,15 @@ export function buildCreditNoteXml(doc: CreditNoteDocument, ctx: DianIssuerConte
     ...notes,
     txt('cbc:DocumentCurrencyCode', CURRENCY),
     txt('cbc:LineCountNumeric', String(totals.lines.length)),
-    el('cac:DiscrepancyResponse', undefined, txt('cbc:ResponseCode', String(doc.discrepancyCode)), txt('cbc:Description', doc.discrepancyDescription)),
+    el(
+      'cac:DiscrepancyResponse',
+      undefined,
+      // CBF02: DIAN notifies when the referenced invoice number is missing; its CreditNote example puts it here
+      // (the anexo table types the field 1..4, which an invoice number does not fit).
+      txt('cbc:ReferenceID', doc.reference.number),
+      txt('cbc:ResponseCode', String(doc.discrepancyCode)),
+      txt('cbc:Description', doc.discrepancyDescription),
+    ),
     el(
       'cac:BillingReference',
       undefined,
@@ -71,6 +79,7 @@ export function buildCreditNoteXml(doc: CreditNoteDocument, ctx: DianIssuerConte
     ),
     supplierParty(ctx, doc.prefix),
     buyer.xml,
+    paymentMeans(extras.payment), // CAN01: 1..N; DIAN rejects a credit note without it
     ...headerTaxTotals(totals),
     monetaryTotal(totals),
     ...totals.lines.map((l) => line('cac:CreditNoteLine', l)),
